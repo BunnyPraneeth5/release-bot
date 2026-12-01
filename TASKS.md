@@ -1,0 +1,111 @@
+# TASKS: Release Bot
+
+Work top to bottom. One task at a time. Each task needs its acceptance criteria met and `pytest` passing before it's done.
+
+## Phase 0: Setup (Dec 2)
+### T0.1 Repo scaffold
+- Folder layout from ARCHITECTURE.md, `requirements.txt`, `.env.example`, `.gitignore` (`.env`, `__pycache__`, `.venv`).
+- **Done when:** `pip install -r requirements.txt` works, `pytest` runs (0 tests ok), no secrets tracked.
+
+### T0.2 Accounts and keys
+- Discord: test server, channel, webhook URL.
+- Telegram: bot via @BotFather, test channel, bot added as admin, chat ID.
+- Gemini API key.
+- Your YouTube channel ID (for testing).
+- **Done when:** all values are in `.env`, and a manual curl to the Discord webhook and Telegram `sendMessage` both work.
+
+## Phase 1: v1 baseline, polling (Dec 2)
+### T1.1 Config
+- `app/config.py` with pydantic-settings, all env vars from ARCHITECTURE.md.
+- **Done when:** missing required vars raise a clear error. Test covers it.
+
+### T1.2 Store (JsonStore)
+- `get`, `upsert`, `all_ids`, `get_meta`, `set_meta` on `data/posted.json`.
+- **Done when:** tests cover create, update flags, missing file, meta.
+
+### T1.3 YouTube helpers
+- Fetch + parse RSS into a `Video` model (id, title, link, published, description, channel).
+- Thumbnail URL with maxres to hq fallback.
+- **Done when:** tests pass using a saved sample RSS file (no network in tests).
+
+### T1.4 Publishers
+- Discord embed and Telegram sendPhoto. No @everyone pings. Telegram caption trimmed to 1024.
+- Return success/failure, never raise to the caller.
+- **Done when:** tests with mocked httpx pass. One manual run posts a real message to both test channels.
+
+### T1.5 Caption
+- Gemini call with 15s timeout, prompt from ARCHITECTURE.md, output cleanup.
+- Fallback returns empty caption on any error.
+- **Done when:** tests cover success, timeout, error, junk output. One manual run gives a sensible caption.
+
+### T1.6 Pipeline
+- `process_video(video)`: skip if done, caption, post to each platform not yet true, save flags after each.
+- **Done when:** tests cover new video, already done, one platform failed then retried, caption fallback.
+
+### T1.7 `poll.py` + `scripts/seed.py`
+- `seed.py` marks current feed videos as done.
+- `poll.py` fetches RSS and runs the pipeline on not-done videos within `MAX_VIDEO_AGE_HOURS`.
+- **Done when:** after seed, poll posts nothing. Uploading a public test video then running poll posts it once. Running again posts nothing.
+
+### T1.8 GitHub Actions `poll.yml`
+- Cron `7,37 * * * *` + `workflow_dispatch`. Secrets from repo settings. Commits `data/posted.json` back (`contents: write`).
+- **Done when:** manual "Run workflow" succeeds and the store commit appears.
+
+## Phase 2: v2 push (Dec 3)
+### T2.1 Atom push parser
+- Parse `yt:videoId`, `yt:channelId`, title, link, published, updated. Detect deleted entries.
+- **Done when:** tests pass with sample new-upload, title-edit and deleted payloads.
+
+### T2.2 `GET /websub` verification
+- Echo `hub.challenge` (plain text, 200) if topic matches our channel. Save lease expiry to meta. Else 404.
+- **Done when:** tests cover match and mismatch.
+
+### T2.3 `POST /websub` notification
+- Verify `X-Hub-Signature` if `WEBSUB_SECRET` set. Return 204. Background task: parse, filter (channel, deleted, age, done), run pipeline. Update `last_push_at`.
+- Lock per video ID so two quick pushes can't double post.
+- **Done when:** tests cover valid, bad signature, duplicate, old video, wrong channel. Two identical pushes in a row post once.
+
+### T2.4 Subscribe script
+- `scripts/subscribe.py` sends the subscribe request using `PUBLIC_BASE_URL`, prints the hub response.
+- **Done when:** with server + ngrok running, the hub verifies (GET hits `/websub`, 202 from hub), lease saved.
+
+### T2.5 `POST /poll` backup
+- Bearer token check. Fetch RSS, run pipeline on not-done videos in the age window. Renew lease if it expires within 48h.
+- **Done when:** tests cover auth fail, nothing new, missed video, half-posted video retried.
+
+### T2.6 Status + health
+- `GET /health` ok. `GET /` shows channel, lease expiry, last push, last post, last 5 posts. No secrets.
+- **Done when:** both return correct JSON.
+
+### T2.7 End-to-end local test
+- Server + ngrok + subscribe. Upload a public test video.
+- **Done when:** posts land in Discord and Telegram within 5 min. Editing the title doesn't repost. Calling `/poll` doesn't repost.
+
+## Phase 3: Submission (Dec 4)
+### T3.1 README final
+- Fill in real setup steps, screenshot, and demo link. Remove anything not built.
+- **Done when:** a fresh clone can follow it to run locally.
+
+### T3.2 Repo cleanup
+- Public repo. No `.env`, no keys in history (run gitleaks). `.env.example` complete.
+- **Done when:** gitleaks clean, repo opens without login.
+
+### T3.3 Record demo video
+- Upload, post lands, title edit, no repost. 1 to 2 min.
+- **Done when:** link opens in incognito.
+
+## Phase 4: Optional live URL (Dec 4 to 5)
+### T4.1 SupabaseStore
+- `posted_videos` + `meta` tables, same interface.
+- **Done when:** store tests pass against both backends (Supabase test can be manual).
+
+### T4.2 Render deploy
+- Web service, env vars, `STORE_BACKEND=supabase`, subscribe with the Render URL.
+- **Done when:** `/health` works on the live URL and a test upload posts.
+
+### T4.3 `ping.yml`
+- Hourly cron (`17 * * * *`) + `workflow_dispatch`, curls `RENDER_URL/poll` with the token.
+- **Done when:** manual run returns 200 and the status page shows the poll.
+
+## Phase 5: Submit (by Dec 5 night)
+- Fill the form: option, repo link, video link (+ live URL if done), 3 to 5 lines from DECISIONS.md, tools used.
