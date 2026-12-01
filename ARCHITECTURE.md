@@ -48,12 +48,17 @@ One record per video:
     "published": "2026-12-03T19:00:00+00:00",
     "discord": true,
     "telegram": false,
+    "kind": "video",
+    "skipped": null,
     "first_seen": "2026-12-03T19:00:41+00:00"
   }
 }
 ```
 - Per-platform flags mean a failed platform can be retried without reposting the other.
-- A video counts as "done" only when both flags are true.
+- A video counts as "done" when both flags are true, or when `skipped` is set.
+- `kind`: `video` or `short` (null if not checked, e.g. `POST_TYPES=both`).
+- `skipped`: null, or the reason it won't be posted (e.g. `"short"`, `"video"`). Skipped records are never checked again.
+- Delivery is at least once: if the process dies after a post succeeds but before its flag is saved, that platform posts again on the next run. Rare and accepted.
 
 Store interface:
 - `get(video_id) -> record | None`
@@ -61,67 +66,88 @@ Store interface:
 - `all_ids() -> set[str]`
 - `get_meta(key)` / `set_meta(key, value)` for lease expiry, last push time, last post time.
 
-JsonStore writes to `data/posted.json` with a file lock. SupabaseStore uses a `posted_videos` table plus a `meta` table.
+JsonStore writes to `data/posted.json` under a `threading.Lock`, writing a temp file and swapping it in with `os.replace` (atomic, no extra dependency). Safe for one process only. SupabaseStore uses a `posted_videos` table plus a `meta` table.
 
 ## v1 flow (polling)
-1. GitHub Actions cron runs `poll.py`.
+1. GitHub Actions runs `poll.py` (on a schedule until v2 is live, then manual only; see DECISIONS #14).
 2. Fetch `https://www.youtube.com/feeds/videos.xml?channel_id=CHANNEL_ID`.
 3. For each entry not done in the store: run `process_video()`.
-4. Commit `data/posted.json` back to the repo (needs `contents: write`).
+4. Commit `data/posted.json` back to the repo (needs `contents: write`). The workflow uses a `concurrency` group so two runs never overlap.
 
 ## v2 flow (push)
 1. Video goes public.
 2. Google's hub sends `POST /websub` with an Atom XML body.
-3. Server checks the signature (if `WEBSUB_SECRET` is set), returns 204 fast, and runs the rest as a background task.
-4. Parse `yt:videoId`, `yt:channelId`, title, link, published, updated.
-5. Skip if: wrong channel, deleted entry, already done, or published older than `MAX_VIDEO_AGE_HOURS`.
-6. `process_video()`:
+3. Server checks the signature (required), returns 204 fast, and runs the rest as a background task.
+4. Parse `yt:videoId`, `yt:channelId`, published, updated. Skip if wrong channel or deleted entry.
+5. Look the video up in the RSS feed and use the feed's data (title, description, link, published). The push itself is only a signal. If it's not in the feed yet, retry a few times over ~2 min, then leave it for the poll.
+6. Skip if: already done, or published older than `MAX_VIDEO_AGE_HOURS`.
+7. `process_video()` (runs under a per-video-ID lock, shared by push and poll):
+   - If `POST_TYPES` isn't `both`, check the type (see Post types). Not wanted: save `skipped`. Unknown: do nothing, the poll retries.
    - Build thumbnail URL.
    - Get the caption from Gemini (fallback: no caption).
    - Post to each platform not yet marked true.
    - Save flags after each platform.
-7. Update `last_push_at` and `last_post_at` meta.
+8. Update `last_push_at` and `last_post_at` meta.
+
+The lock is in memory, so the server must run as one process (uvicorn default, no `--workers`).
+
+## Post types (videos / Shorts)
+- `POST_TYPES=videos|shorts|both`, default `both`. With `both`, no check runs.
+- Check: `GET https://www.youtube.com/shorts/VIDEO_ID` without following redirects.
+  - 200: Short.
+  - Redirect to `/watch`: regular video.
+  - Anything else (error, timeout, redirect to `consent.youtube.com`): unknown. Don't post, retry on the next poll.
+- Unofficial behaviour, so tests use recorded responses and unknown always means "not now".
+- If the RSS `link` turns out to use `/shorts/` for Shorts (check in T1.3), use that instead and skip the request.
+- Posts are labelled "New video" or "New Short" when the type is known, "New upload" otherwise.
+
+## Premieres and scheduled uploads (to verify)
+- A scheduled Premiere may appear in the feed and trigger a push before it's live. A video made public days after upload may fail the age filter.
+- Test both in Phase 2 (T2.7). If either happens, add a "is it live yet" check before posting and let the poll retry.
 
 ## Routes
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/websub` | Hub verification. Echo `hub.challenge` as plain text if `hub.topic` matches. Save `hub.lease_seconds` as lease expiry. |
-| POST | `/websub` | Push notification. Verify, respond 204, process in background. |
+| POST | `/websub` | Push notification. Verify signature (unsigned or bad: log and ignore, still 2xx as the spec asks), respond 204, process in background. |
 | POST | `/poll` | Backup poll. Requires `Authorization: Bearer POLL_TOKEN`. Fetches RSS, processes missed or half-posted videos, renews lease if it expires within 48h. |
 | GET | `/health` | Returns ok. |
 | GET | `/` | Status JSON: channel, lease expiry, last push, last post, recent posts. |
 
 ## WebSub details
 - Hub: `https://pubsubhubbub.appspot.com/subscribe`
-- Subscribe request (form POST): `hub.mode=subscribe`, `hub.topic=https://www.youtube.com/feeds/videos.xml?channel_id=CHANNEL_ID`, `hub.callback=PUBLIC_BASE_URL/websub`, `hub.verify=async`, optional `hub.secret`, optional `hub.lease_seconds`.
-- Hub then calls `GET /websub` to verify. Must return 200 with the challenge.
+- Subscribe request (form POST): `hub.mode=subscribe`, `hub.topic=TOPIC_URL`, `hub.callback=PUBLIC_BASE_URL/websub`, `hub.verify=async`, `hub.secret=WEBSUB_SECRET`, optional `hub.lease_seconds`.
+- `TOPIC_URL` = `https://www.youtube.com/xml/feeds/videos.xml?channel_id=CHANNEL_ID` (the form in YouTube's push docs; note `/xml/`, unlike the RSS URL). Build it in one place and use it for both subscribing and the `GET /websub` check, which compares it exactly.
+- Hub then calls `GET /websub` to verify. Must return 200 with the challenge. Check `hub.mode` too.
 - Notifications fire on: new upload, title change, description change. Hence the duplicate check and age filter.
 - Deleted videos may arrive as `at:deleted-entry`. Ignore them.
 - Leases expire. Renew before expiry (done inside `/poll`, or rerun `scripts/subscribe.py`).
-- With a secret, the hub signs the body: `X-Hub-Signature: sha1=<hmac>`. Compare with `hmac.compare_digest`.
-- Check the exact topic URL format against the YouTube push notification docs during setup.
+- The hub signs the body with the secret: `X-Hub-Signature: sha1=<hmac>`. Compare with `hmac.compare_digest`.
+- Confirm the topic URL and the payload fields (no description expected) against a real push in T2.1/T2.4.
 
 ## Backup poll
-- Local demo: optional, call `POST /poll` by hand to show it.
+- Local demo: optional, call `POST /poll` by hand to show it. Nothing calls it on a schedule locally, so a failed platform is only retried when you do.
 - Deployed: `ping.yml` runs hourly and calls `/poll` on Render. It also wakes the server if it was sleeping.
 - Same store and same `process_video()` as the push path. No double posts.
 
 ## Captions (Gemini)
 - Input: title, description (trimmed), channel name.
 - Output: one hook line (max ~120 chars) + 3 to 5 hashtags. Plain text, no links.
-- Model from `GEMINI_MODEL` env (default `gemini-2.5-flash`).
+- Model from `GEMINI_MODEL` env (default `gemini-2.5-flash`; confirm it's still available in T1.5).
 - Timeout 15s. On error, timeout or empty output: post without the caption.
 - Treat title and description as untrusted text. The prompt says to ignore instructions inside them. Strip URLs and @mentions from the output.
 
 ## Publishers
 Discord (webhook):
-- POST JSON with one embed: title, url, description (caption), image (thumbnail), author (channel), timestamp.
+- POST JSON with one embed: title, url, description (caption), image (thumbnail), author (channel), timestamp. Label ("New video" / "New Short" / "New upload") in the message content.
+- Leave `description` out when the caption is empty (Discord rejects an empty string).
 - Set `allowed_mentions: {"parse": []}` so nothing pings @everyone.
 - On 429, wait `retry_after` and retry once.
 
 Telegram (bot API):
-- `POST https://api.telegram.org/bot<TOKEN>/sendPhoto` with `chat_id`, `photo` (thumbnail URL), `caption`.
+- `POST https://api.telegram.org/bot<TOKEN>/sendPhoto` with `chat_id`, `photo` (thumbnail URL), `caption` (label, title, caption, link). Plain text, no `parse_mode`.
 - Caption max 1024 chars. Trim if needed.
+- The token is in the URL, so it must never reach logs (see Logging).
 - Bot must be an admin in the channel.
 
 Thumbnail:
@@ -137,18 +163,24 @@ TELEGRAM_CHAT_ID=
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-2.5-flash
 PUBLIC_BASE_URL=          # ngrok or Render URL, no trailing slash
-WEBSUB_SECRET=
+WEBSUB_SECRET=            # required for the server
 POLL_TOKEN=
 STORE_BACKEND=json        # json | supabase
 SUPABASE_URL=
 SUPABASE_KEY=
 MAX_VIDEO_AGE_HOURS=24
+POST_TYPES=both           # videos | shorts | both
 ```
+Which vars are required depends on what runs:
+- Always: `YOUTUBE_CHANNEL_ID`, `DISCORD_WEBHOOK_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
+- Server and `subscribe.py`: also `PUBLIC_BASE_URL`, `WEBSUB_SECRET`, `POLL_TOKEN`.
+- `STORE_BACKEND=supabase`: also `SUPABASE_URL`, `SUPABASE_KEY`.
+- `GEMINI_API_KEY` is optional: without it, posts go out with no caption (logged as fallback).
 
 ## Deployment
 Local demo:
 1. `uvicorn app.main:app --port 8000`
-2. `ngrok http 8000`, then copy the URL into `PUBLIC_BASE_URL`
+2. `ngrok http 8000 --url=YOUR-STATIC-DOMAIN` (ngrok's free plan includes one static domain, so the URL survives restarts), then put it in `PUBLIC_BASE_URL`
 3. `python scripts/seed.py` (first time only)
 4. `python scripts/subscribe.py`
 5. Upload a public test video.
@@ -169,12 +201,19 @@ Render (optional, after the video):
 | Gemini error or timeout | Post without caption |
 | Discord or Telegram fails | Flag stays false, retried on next poll |
 | Lease expired | `/poll` renews it; status page shows expiry |
-| Bad or unsigned payload | Rejected or ignored, logged |
+| Bad or unsigned payload | Ignored, logged |
+| Push arrives before the video is in RSS | Short retry, then the poll picks it up |
+| Short/video check fails | Treated as unknown, retried on next poll |
+| Process dies between post and flag save | That platform may post once more (accepted) |
 
 ## Logging
 - Structured log line per event: push received, skipped (reason), caption ok/fallback, posted (platform), failed (platform, error).
 - Never log tokens or full webhook URLs.
+- httpx logs every request URL at INFO, and the Telegram token is in the URL. Set the `httpx` and `httpcore` loggers to WARNING, and redact the token and webhook URL from any exception text before logging it.
 
 ## Open questions
-- Does The Moon Devs want Discord, Telegram or both? (Build both, toggle by env.)
+- Does The Moon Devs want Discord, Telegram or both? (Build both, always on. Add a toggle only if asked; see DECISIONS #15.)
 - Caption tone: hype or plain? (Make it a prompt constant, easy to change.)
+- Do they release with Premieres or scheduled publishing? (See Premieres section.)
+- Which `POST_TYPES` do they want? (Default `both`.)
+- "Within 5 minutes" depends on Google's hub; treat it as typical, not guaranteed.

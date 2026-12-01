@@ -62,6 +62,38 @@ Trade-offs:
 - The video is the main proof. Local + ngrok avoids hosting issues during recording.
 - Render deploy added after, as secondary proof.
 
+## 12. A push is a signal, not the source of truth
+- Without a secret, anyone who finds `/websub` could POST a fake Atom body and make the bot announce any title.
+- The push payload has no description, which the caption needs.
+- So: `WEBSUB_SECRET` is required, and on a push the server reads the video's details from the RSS feed and posts from that data.
+- Trade-off: RSS can lag the push by a few minutes, so the lookup retries briefly. If the video still isn't in the feed, the hourly poll gets it.
+
+## 13. Premieres and scheduled uploads: test before trusting
+- A scheduled Premiere may show up in the feed and trigger a push before it goes live, so the bot could announce too early.
+- A video uploaded private and made public days later might fail the age filter, depending on what `published` holds.
+- Test both on the test channel during Phase 2. If either happens, check the video is live before posting and let the poll retry.
+
+## 14. v1 becomes manual-only once v2 is live
+- v1 (Actions, store committed to git) and v2 (server, own store) would both post the same video and conflict on `data/posted.json`.
+- `poll.yml` stays in the repo as the baseline, but its schedule is removed (`workflow_dispatch` only) once v2 works.
+
+## 15. Both platforms always on
+- Simplest rule: a video is done when both Discord and Telegram flags are true.
+- No per-platform on/off toggle for now. If the studio wants only one, add a toggle and change "done" to "all enabled platforms posted".
+
+## 16. Build v1 fully, but small
+- `poll.py` reuses `process_video()`, so v1 is cheap. It's kept for the v1 to v2 story.
+- If Dec 2 runs long, T1.8 (Actions) can slip to Dec 3.
+
+## 17. Configurable post types: videos, Shorts or both
+- A studio may not want teaser Shorts announced as releases. `POST_TYPES=videos|shorts|both`, default `both`.
+- Detection without the Data API: request `youtube.com/shorts/VIDEO_ID` without following redirects. 200 means Short, a redirect to `/watch` means regular video. Unofficial, so failure must be safe. If the RSS link already shows `/shorts/`, use that instead.
+- Duration can't decide it: Shorts can be up to 3 min and regular videos can be that short.
+- Unknown result (network error, consent page) means don't post now, retry on the next poll. A missed post can be caught later; a wrong one can't be taken back.
+- Skipped videos are saved with a reason so they aren't checked again.
+- Posts say "New video" or "New Short".
+- With `both`, no check runs.
+
 ## Future work
 - Drive to YouTube upload flow (needs OAuth, verified app, upload quota).
 - Multiple channels from one server.

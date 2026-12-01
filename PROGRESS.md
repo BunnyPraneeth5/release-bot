@@ -15,7 +15,7 @@
 
 ### Blockers / notes
 - No Supabase client in requirements yet (optional, T4.1). Will ask before adding any dependency.
-- ARCHITECTURE.md says JsonStore uses a file lock; no lock library is listed. Decide in T1.2 (stdlib approach vs asking to add a dependency).
+- Design review done: DECISIONS #12-17 added (push is a signal + RSS lookup, secret required, Premiere testing, v1 manual-only once v2 is live, both platforms always on, `POST_TYPES` videos/shorts/both with labels and retry-on-unknown). ARCHITECTURE.md, TASKS.md and `.env.example` updated to match. The JsonStore lock is now stdlib (`threading.Lock` + `os.replace`).
 
 ### Next
 - **T0.2 Accounts and keys** (manual, needs you): Discord webhook, Telegram bot + chat ID, Gemini key, YouTube channel ID into `.env`, then curl test both.

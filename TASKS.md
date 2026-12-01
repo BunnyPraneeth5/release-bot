@@ -16,31 +16,38 @@ Work top to bottom. One task at a time. Each task needs its acceptance criteria 
 
 ## Phase 1: v1 baseline, polling (Dec 2)
 ### T1.1 Config
-- `app/config.py` with pydantic-settings, all env vars from ARCHITECTURE.md.
-- **Done when:** missing required vars raise a clear error. Test covers it.
+- `app/config.py` with pydantic-settings, all env vars from ARCHITECTURE.md, including `POST_TYPES` (default `both`).
+- Required vars depend on what runs (poller, server, Supabase backend). See ARCHITECTURE.md Config.
+- **Done when:** missing required vars raise a clear error for each mode, and a bad `POST_TYPES` value is rejected. Tests cover it.
 
 ### T1.2 Store (JsonStore)
 - `get`, `upsert`, `all_ids`, `get_meta`, `set_meta` on `data/posted.json`.
-- **Done when:** tests cover create, update flags, missing file, meta.
+- `threading.Lock` + temp file + `os.replace` for atomic writes. "Done" = both flags true or `skipped` set.
+- **Done when:** tests cover create, update flags, skipped counts as done, missing file, meta.
 
 ### T1.3 YouTube helpers
 - Fetch + parse RSS into a `Video` model (id, title, link, published, description, channel).
 - Thumbnail URL with maxres to hq fallback.
-- **Done when:** tests pass using a saved sample RSS file (no network in tests).
+- Short check: `youtube.com/shorts/ID` without redirects returns `short` / `video` / `unknown`. First check whether the RSS link already shows `/shorts/` for Shorts; if so, use that.
+- **Done when:** tests pass using a saved sample RSS file and recorded responses for 200, redirect to `/watch`, consent redirect, and timeout (no network in tests).
 
 ### T1.4 Publishers
 - Discord embed and Telegram sendPhoto. No @everyone pings. Telegram caption trimmed to 1024.
+- Label "New video" / "New Short" / "New upload". Discord: leave out `description` when the caption is empty.
+- `httpx`/`httpcore` loggers at WARNING; token and webhook URL redacted from logged errors.
 - Return success/failure, never raise to the caller.
-- **Done when:** tests with mocked httpx pass. One manual run posts a real message to both test channels.
+- **Done when:** tests with mocked httpx pass, including a test that a failed Telegram call's log line doesn't contain the token. One manual run posts a real message to both test channels.
 
 ### T1.5 Caption
 - Gemini call with 15s timeout, prompt from ARCHITECTURE.md, output cleanup.
-- Fallback returns empty caption on any error.
+- Fallback returns empty caption on any error, or when `GEMINI_API_KEY` is unset.
+- Confirm the default `GEMINI_MODEL` is still available.
 - **Done when:** tests cover success, timeout, error, junk output. One manual run gives a sensible caption.
 
 ### T1.6 Pipeline
-- `process_video(video)`: skip if done, caption, post to each platform not yet true, save flags after each.
-- **Done when:** tests cover new video, already done, one platform failed then retried, caption fallback.
+- `process_video(video)`: per-video-ID lock, skip if done, post-type filter, caption, post to each platform not yet true, save flags after each.
+- Post-type filter (only when `POST_TYPES` isn't `both`): unwanted type saves `skipped`; unknown does nothing so the next poll retries.
+- **Done when:** tests cover new video, already done, one platform failed then retried, caption fallback, and `POST_TYPES` videos/shorts/both/unknown.
 
 ### T1.7 `poll.py` + `scripts/seed.py`
 - `seed.py` marks current feed videos as done.
@@ -48,22 +55,25 @@ Work top to bottom. One task at a time. Each task needs its acceptance criteria 
 - **Done when:** after seed, poll posts nothing. Uploading a public test video then running poll posts it once. Running again posts nothing.
 
 ### T1.8 GitHub Actions `poll.yml`
-- Cron `7,37 * * * *` + `workflow_dispatch`. Secrets from repo settings. Commits `data/posted.json` back (`contents: write`).
+- Cron `7,37 * * * *` + `workflow_dispatch`. Secrets from repo settings. Commits `data/posted.json` back (`contents: write`). `concurrency` group so runs never overlap.
+- Can slip to Dec 3 if Phase 1 runs long. Once v2 is live, remove the cron (manual only).
 - **Done when:** manual "Run workflow" succeeds and the store commit appears.
 
 ## Phase 2: v2 push (Dec 3)
 ### T2.1 Atom push parser
 - Parse `yt:videoId`, `yt:channelId`, title, link, published, updated. Detect deleted entries.
+- Note which fields a real push actually has (description expected to be missing).
 - **Done when:** tests pass with sample new-upload, title-edit and deleted payloads.
 
 ### T2.2 `GET /websub` verification
-- Echo `hub.challenge` (plain text, 200) if topic matches our channel. Save lease expiry to meta. Else 404.
+- Echo `hub.challenge` (plain text, 200) if `hub.topic` exactly matches our topic URL (built in one place, `/xml/feeds/` form) and `hub.mode` is valid. Save lease expiry to meta. Else 404.
 - **Done when:** tests cover match and mismatch.
 
 ### T2.3 `POST /websub` notification
-- Verify `X-Hub-Signature` if `WEBSUB_SECRET` set. Return 204. Background task: parse, filter (channel, deleted, age, done), run pipeline. Update `last_push_at`.
-- Lock per video ID so two quick pushes can't double post.
-- **Done when:** tests cover valid, bad signature, duplicate, old video, wrong channel. Two identical pushes in a row post once.
+- Verify `X-Hub-Signature` (secret required; unsigned or bad is logged and ignored). Return 204.
+- Background task: parse, filter (channel, deleted), look the video up in RSS (short retry if missing), filter (age, done), run pipeline. Update `last_push_at`.
+- Posts use RSS data, never the push body's title.
+- **Done when:** tests cover valid, unsigned, bad signature, duplicate, old video, wrong channel, video not yet in RSS. Two identical pushes in a row post once.
 
 ### T2.4 Subscribe script
 - `scripts/subscribe.py` sends the subscribe request using `PUBLIC_BASE_URL`, prints the hub response.
@@ -78,8 +88,9 @@ Work top to bottom. One task at a time. Each task needs its acceptance criteria 
 - **Done when:** both return correct JSON.
 
 ### T2.7 End-to-end local test
-- Server + ngrok + subscribe. Upload a public test video.
-- **Done when:** posts land in Discord and Telegram within 5 min. Editing the title doesn't repost. Calling `/poll` doesn't repost.
+- Server + ngrok (static domain) + subscribe. Upload a public test video.
+- Also test: a scheduled Premiere, a video uploaded private then made public, and a Short with `POST_TYPES=videos`.
+- **Done when:** posts land in Discord and Telegram within 5 min. Editing the title doesn't repost. Calling `/poll` doesn't repost. The Premiere is not announced before it's live (if it is, add a live check first). The Short is skipped.
 
 ## Phase 3: Submission (Dec 4)
 ### T3.1 README final
