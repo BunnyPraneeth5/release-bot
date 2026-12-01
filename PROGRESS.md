@@ -1,0 +1,22 @@
+# PROGRESS
+
+## Session 1 (2026-12-01)
+
+### Done
+- **T0.1 Repo scaffold** (commit `6ee4240`)
+  - `git init`, folder layout from ARCHITECTURE.md.
+  - `app/`, `scripts/` and `poll.py` are stub files with a docstring only. Nothing is implemented yet; each stub names the task that fills it in.
+  - `requirements.txt` (fastapi, uvicorn, httpx, feedparser, defusedxml, google-genai, pydantic-settings, pytest), `.env.example` (all vars from ARCHITECTURE.md, empty values), `.gitignore` (`.env`, `__pycache__`, `.venv`, pytest cache), `pytest.ini`, `data/posted.json` = `{}`.
+  - `.github/workflows/` has only `.gitkeep`. `poll.yml` comes in T1.8 and `ping.yml` in T4.3 (empty workflow files would fail on GitHub).
+  - Acceptance: `pip install -r requirements.txt` works in a Python 3.12 venv; `pytest` runs, 0 tests collected (exit code 5 = "no tests", expected); no `.env` and no secrets tracked.
+
+### In progress
+- Nothing.
+
+### Blockers / notes
+- No Supabase client in requirements yet (optional, T4.1). Will ask before adding any dependency.
+- ARCHITECTURE.md says JsonStore uses a file lock; no lock library is listed. Decide in T1.2 (stdlib approach vs asking to add a dependency).
+
+### Next
+- **T0.2 Accounts and keys** (manual, needs you): Discord webhook, Telegram bot + chat ID, Gemini key, YouTube channel ID into `.env`, then curl test both.
+- Then Phase 1, starting with T1.1 Config.
