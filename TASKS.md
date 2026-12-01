@@ -10,7 +10,7 @@ Work top to bottom. One task at a time. Each task needs its acceptance criteria 
 ### T0.2 Accounts and keys
 - Discord: test server, channel, webhook URL.
 - Telegram: bot via @BotFather, test channel, bot added as admin, chat ID.
-- Gemini API key.
+- Anthropic API key (for Claude Haiku 5.5 captions).
 - Your YouTube channel ID (for testing).
 - **Done when:** all values are in `.env`, and a manual curl to the Discord webhook and Telegram `sendMessage` both work.
 
@@ -39,9 +39,9 @@ Work top to bottom. One task at a time. Each task needs its acceptance criteria 
 - **Done when:** tests with mocked httpx pass, including a test that a failed Telegram call's log line doesn't contain the token. One manual run posts a real message to both test channels.
 
 ### T1.5 Caption
-- Gemini call with 15s timeout, prompt from ARCHITECTURE.md, output cleanup.
-- Fallback returns empty caption on any error, or when `GEMINI_API_KEY` is unset.
-- Confirm the default `GEMINI_MODEL` is still available.
+- Claude Haiku 5.5 call (anthropic SDK) with 15s timeout, no retries, effort `low`, prompt from ARCHITECTURE.md, output cleanup.
+- Fallback returns empty caption on any error, a refusal, or when `ANTHROPIC_API_KEY` is unset.
+- Try 5 real titles and review the captions together before marking done.
 - **Done when:** tests cover success, timeout, error, junk output. One manual run gives a sensible caption.
 
 ### T1.6 Pipeline

@@ -94,6 +94,13 @@ Trade-offs:
 - Posts say "New video" or "New Short".
 - With `both`, no check runs.
 
+## 18. Captions with Claude Haiku 5.5 instead of Gemini (replaces the model choice in #8)
+- About $0.0002 per caption. Existing Anthropic credits (valid until Feb 2027) cover far more posts than the project will make. Gemini's free tier was the only reason it was picked.
+- A short hook line + hashtags is an easy task for Haiku, and it follows "treat the title as data" rules well.
+- One provider only, no provider switch: the caption already has a fallback, so a second provider adds code without adding reliability.
+- After the credits expire, whoever runs the bot needs their own Anthropic key. The model name is in `CAPTION_MODEL`, so it can change without code edits.
+- Haiku has no automatic fallback model on refusal; our fallback (post without caption) covers it.
+
 ## Future work
 - Drive to YouTube upload flow (needs OAuth, verified app, upload quota).
 - Multiple channels from one server.

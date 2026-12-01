@@ -23,7 +23,7 @@ Problems found in v1:
 
 ### v2: Push (final)
 - YouTube's WebSub hub pushes a notification to our FastAPI server when a video is published.
-- Server checks for duplicates, writes the caption with Gemini, posts, saves the ID.
+- Server checks for duplicates, writes the caption with Claude Haiku, posts, saves the ID.
 - An hourly backup poll catches anything the push missed.
 - Demo runs locally through ngrok. Optional deploy on Render.
 
@@ -50,7 +50,7 @@ Problems found in v1:
 - A public upload is posted to Discord and Telegram within 5 minutes.
 - Editing a video's title does not create a new post.
 - Repeat notifications for the same video do not create a new post.
-- If Gemini fails, the post still goes out.
+- If the AI caption fails, the post still goes out.
 - If one platform fails, the other still posts, and the failed one is retried on the next poll.
 - No secrets in the repo.
 

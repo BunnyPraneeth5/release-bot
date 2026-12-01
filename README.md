@@ -9,7 +9,7 @@ Built for The Moon Devs studio tool task (option 3).
 ## What it does
 - Watches a YouTube channel for new public uploads.
 - Gets notified by YouTube's push system (WebSub), usually within a few minutes of publishing.
-- Writes a short hook line and hashtags with Gemini.
+- Writes a short hook line and hashtags with Claude (Haiku 5.5).
 - Posts to Discord (rich embed) and Telegram (photo + caption).
 - Never posts the same video twice, even when the title or description gets edited.
 - An hourly backup check catches anything the push missed.
@@ -20,7 +20,7 @@ Built for The Moon Devs studio tool task (option 3).
 
 ## How it works
 ```
-Upload -> YouTube hub -> POST /websub -> already posted? -> Gemini caption -> Discord + Telegram -> save ID
+Upload -> YouTube hub -> POST /websub -> already posted? -> Claude caption -> Discord + Telegram -> save ID
                          POST /poll (hourly backup) --^
 ```
 
@@ -33,7 +33,7 @@ More detail: [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md).
 ### 1. Requirements
 - Python 3.11+
 - ngrok (for local runs)
-- A Discord webhook, a Telegram bot (admin in your channel), a Gemini API key
+- A Discord webhook, a Telegram bot (admin in your channel), an Anthropic API key
 
 ### 2. Install
 ```bash
@@ -53,8 +53,8 @@ cp .env.example .env          # then fill it in
 | `DISCORD_WEBHOOK_URL` | Discord channel webhook |
 | `TELEGRAM_BOT_TOKEN` | From @BotFather |
 | `TELEGRAM_CHAT_ID` | Channel ID or `@channelname` |
-| `GEMINI_API_KEY` | Gemini key |
-| `GEMINI_MODEL` | Default `gemini-2.5-flash` |
+| `ANTHROPIC_API_KEY` | Anthropic API key (optional: without it, posts go out with no caption) |
+| `CAPTION_MODEL` | Default `claude-haiku-5-5` |
 | `PUBLIC_BASE_URL` | Your ngrok or deployed URL |
 | `WEBSUB_SECRET` | Random string, used to verify pushes |
 | `POLL_TOKEN` | Random string, protects `/poll` |
@@ -101,4 +101,4 @@ pytest
 - Small dashboard with post history.
 
 ## Built with
-Python, FastAPI, Gemini, Discord webhooks, Telegram Bot API, YouTube WebSub, GitHub Actions, ngrok. Built with AI coding tools: `TOOLS`.
+Python, FastAPI, Claude (Haiku 5.5), Discord webhooks, Telegram Bot API, YouTube WebSub, GitHub Actions, ngrok. Built with AI coding tools: `TOOLS`.

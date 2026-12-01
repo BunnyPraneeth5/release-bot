@@ -4,14 +4,14 @@
 Posts new YouTube uploads to Discord and Telegram with an AI caption. v2 uses YouTube WebSub push to a FastAPI server, with an hourly backup poll. v1 (`poll.py` + GitHub Actions) stays in the repo as the baseline.
 
 ## Stack
-Python 3.11, FastAPI, httpx, feedparser, defusedxml, google-genai, pydantic-settings, pytest. ngrok for local demo. Optional Render + Supabase.
+Python 3.11, FastAPI, httpx, feedparser, defusedxml, anthropic (Claude Haiku 5.5), pydantic-settings, pytest. ngrok for local demo. Optional Render + Supabase.
 
 ## Modules
 - `app/main.py` routes: GET/POST `/websub`, POST `/poll`, GET `/health`, GET `/`
 - `app/pipeline.py` `process_video()`: the only place that posts
 - `app/store.py` JsonStore / SupabaseStore, same interface
 - `app/youtube.py` Atom + RSS parsing, thumbnails
-- `app/caption.py` Gemini + fallback
+- `app/caption.py` Claude caption + fallback
 - `app/publishers.py` Discord, Telegram
 - `app/websub.py`, `scripts/subscribe.py`, `scripts/seed.py`
 

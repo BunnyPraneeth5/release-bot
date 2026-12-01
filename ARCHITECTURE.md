@@ -6,7 +6,7 @@
 - httpx (HTTP calls)
 - feedparser (RSS for v1 and backup poll)
 - xml.etree / defusedxml (parse WebSub Atom payload)
-- google-genai (Gemini captions)
+- anthropic SDK (Claude Haiku 5.5 captions)
 - pydantic-settings (config from env)
 - pytest (tests)
 - ngrok (local public URL for the demo)
@@ -20,7 +20,7 @@ release-bot/
     main.py          FastAPI app and routes
     config.py        Settings from env
     youtube.py       Parse Atom push, fetch RSS, build thumbnail URL
-    caption.py       Gemini caption + fallback
+    caption.py       Claude caption + fallback
     publishers.py    Discord and Telegram senders
     store.py         Store interface: JsonStore, SupabaseStore
     pipeline.py      process_video(): dedupe, caption, publish, save
@@ -84,7 +84,7 @@ JsonStore writes to `data/posted.json` under a `threading.Lock`, writing a temp 
 7. `process_video()` (runs under a per-video-ID lock, shared by push and poll):
    - If `POST_TYPES` isn't `both`, check the type (see Post types). Not wanted: save `skipped`. Unknown: do nothing, the poll retries.
    - Build thumbnail URL.
-   - Get the caption from Gemini (fallback: no caption).
+   - Get the caption from Claude (fallback: no caption).
    - Post to each platform not yet marked true.
    - Save flags after each platform.
 8. Update `last_push_at` and `last_post_at` meta.
@@ -130,11 +130,12 @@ The lock is in memory, so the server must run as one process (uvicorn default, n
 - Deployed: `ping.yml` runs hourly and calls `/poll` on Render. It also wakes the server if it was sleeping.
 - Same store and same `process_video()` as the push path. No double posts.
 
-## Captions (Gemini)
-- Input: title, description (trimmed), channel name.
+## Captions (Claude Haiku 5.5)
+- Input: title, description (trimmed), channel name. Sent inside `<title>` / `<description>` tags in the user message; the rules live in the system prompt.
 - Output: one hook line (max ~120 chars) + 3 to 5 hashtags. Plain text, no links.
-- Model from `GEMINI_MODEL` env (default `gemini-2.5-flash`; confirm it's still available in T1.5).
-- Timeout 15s. On error, timeout or empty output: post without the caption.
+- `anthropic` SDK, `client.messages.create`. Model from `CAPTION_MODEL` env (default `claude-haiku-5-5`). `output_config={"effort": "low"}`, `max_tokens=1024`. No `temperature` (rejected on current models).
+- Client `timeout=15.0`, `max_retries=0`. On any error, timeout, `stop_reason` other than `end_turn` (including `refusal`), empty output, or no `ANTHROPIC_API_KEY`: post without the caption.
+- Cost: about $0.0002 per caption at $0.10 / $0.50 per million input / output tokens.
 - Treat title and description as untrusted text. The prompt says to ignore instructions inside them. Strip URLs and @mentions from the output.
 
 ## Publishers
@@ -160,8 +161,8 @@ YOUTUBE_CHANNEL_ID=
 DISCORD_WEBHOOK_URL=
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_CHAT_ID=
-GEMINI_API_KEY=
-GEMINI_MODEL=gemini-2.5-flash
+ANTHROPIC_API_KEY=
+CAPTION_MODEL=claude-haiku-5-5
 PUBLIC_BASE_URL=          # ngrok or Render URL, no trailing slash
 WEBSUB_SECRET=            # required for the server
 POLL_TOKEN=
@@ -175,7 +176,7 @@ Which vars are required depends on what runs:
 - Always: `YOUTUBE_CHANNEL_ID`, `DISCORD_WEBHOOK_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
 - Server and `subscribe.py`: also `PUBLIC_BASE_URL`, `WEBSUB_SECRET`, `POLL_TOKEN`.
 - `STORE_BACKEND=supabase`: also `SUPABASE_URL`, `SUPABASE_KEY`.
-- `GEMINI_API_KEY` is optional: without it, posts go out with no caption (logged as fallback).
+- `ANTHROPIC_API_KEY` is optional: without it, posts go out with no caption (logged as fallback).
 
 ## Deployment
 Local demo:
@@ -198,7 +199,7 @@ Render (optional, after the video):
 | Push missed (server down, ngrok off, hub drop) | Backup poll picks it up |
 | Duplicate push / title edit | Store check skips it |
 | Old video edited | Age filter skips it |
-| Gemini error or timeout | Post without caption |
+| Caption error, timeout or refusal | Post without caption |
 | Discord or Telegram fails | Flag stays false, retried on next poll |
 | Lease expired | `/poll` renews it; status page shows expiry |
 | Bad or unsigned payload | Ignored, logged |
