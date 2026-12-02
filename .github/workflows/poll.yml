@@ -2,7 +2,7 @@
 # Once v2 (push) is live, remove the `schedule` block so this only runs by hand
 # (DECISIONS #14), otherwise v1 and v2 would both post the same video.
 #
-# Repo settings -> Secrets and variables -> Actions:
+# Set these in the repo: Settings -> Secrets and variables -> Actions.
 #   Secrets:   YOUTUBE_CHANNEL_ID, DISCORD_WEBHOOK_URL, TELEGRAM_BOT_TOKEN,
 #              TELEGRAM_CHAT_ID, ANTHROPIC_API_KEY (optional)
 #   Variables (optional): CAPTION_MODEL, POST_TYPES, MAX_VIDEO_AGE_HOURS
