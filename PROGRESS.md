@@ -42,4 +42,4 @@
 - Windows: `os.replace` can fail with a permission error if another program (antivirus, an editor) has `posted.json` open at that moment. The error is raised, not hidden. If it shows up in practice, add a short retry.
 
 ### Next
-- **T1.3 YouTube helpers** (RSS parsing, thumbnails, Short check).
+- **T1.4 Publishers** (Discord embed, Telegram sendPhoto, labels, no token in logs). Ends with one real post to both test channels.

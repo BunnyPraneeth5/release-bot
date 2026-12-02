@@ -98,7 +98,7 @@ The lock is in memory, so the server must run as one process (uvicorn default, n
   - Redirect to `/watch`: regular video.
   - Anything else (error, timeout, redirect to `consent.youtube.com`): unknown. Don't post, retry on the next poll.
 - Unofficial behaviour, so tests use recorded responses and unknown always means "not now".
-- If the RSS `link` turns out to use `/shorts/` for Shorts (check in T1.3), use that instead and skip the request.
+- Confirmed in T1.3 (2026-12-02): the RSS `link` is `/shorts/ID` for Shorts and `/watch?v=ID` for videos, so the kind comes from the feed with no extra request. The `/shorts/` request above is only a fallback for a link that matches neither.
 - Posts are labelled "New video" or "New Short" when the type is known, "New upload" otherwise.
 
 ## Premieres and scheduled uploads (to verify)
