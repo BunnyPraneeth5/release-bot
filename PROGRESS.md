@@ -68,3 +68,25 @@
 ### Next
 - Finish the T1.7 upload check above.
 - Then Phase 2 (v2 push), starting with T2.1 Atom push parser.
+
+## Session 3 (2026-12-03)
+
+### Done
+- **T2.1 Atom push parser**: `parse_push()` in `app/youtube.py` gives `Push(entries, deleted)`. Entries carry `yt:videoId`, `yt:channelId`, title (logs only, never posted), link, published, updated. `at:deleted-entry` is detected. Nanosecond timestamps are trimmed and converted to UTC. defusedxml refuses entity tricks, and a body that isn't an Atom feed raises `PushError`. Fixtures (`push_new_upload.xml`, `push_title_edit.xml`, `push_deleted.xml`) use made-up IDs in the structure from YouTube's push docs. As documented, the push has **no description**; still to confirm against a real push in T2.4. 18 tests.
+- **Fixture fix**: the test channel ID was 25 chars (real IDs and the config validator use 24). Shortened to `UCtestchannel00000000000` in all tests and fixtures.
+- **T2.2 `GET /websub`**: `app/websub.py` builds the topic URL in one place (`/xml/feeds/` form). `app/main.py` now has `create_app(settings, store, http, ...)`, so tests pass fakes; `uvicorn app.main:app` loads server-mode settings at startup. Echoes `hub.challenge` (plain text, 200) only on an exact topic match with mode subscribe/unsubscribe. Subscribe saves `lease_expires_at`, unsubscribe clears it. `hub.mode=denied` is logged and returns 200 (WebSub spec). Anything else returns 404. 18 tests.
+- **T2.3 `POST /websub`**: always returns 204. HMAC signature checked in constant time (`sha1` from Google, sha256/384/512 also accepted). Missing or bad signature, or a body over 256 KB: logged and ignored. Signed pushes run `handle_push()` (`app/pipeline.py`) in the background. It saves `last_push_at`, then skips deleted / wrong channel / already done / too old by the push date, all before any RSS request. Next it looks the video up in RSS (lookups at 0, 15, 45, 90, 120 s; feed errors count as "not yet"), applies the age filter on the RSS date and runs `process_video()`. If the video never shows up, nothing is saved and the poll gets it. Posts always use RSS data (a test sends a fake push title and checks it's never posted). 23 tests, including two identical pushes posting once. A mutation check (signature check forced to pass) made those tests fail as expected.
+- Full suite: 224 passing.
+
+### In progress
+- Nothing.
+
+### Blockers / notes
+- Not run against a live server yet: covered by FastAPI's TestClient, which runs the real startup and the background tasks. The first live run is T2.4.
+- Starting `uvicorn` with your current `.env` fails on purpose with "Missing ... PUBLIC_BASE_URL, WEBSUB_SECRET, POLL_TOKEN" until those are set (needed for T2.4).
+- Still open from Phase 1: the T1.7 upload check.
+
+### Next
+- T2.5 `POST /poll`, T2.6 `/health` + `/` (code only).
+- T2.4 needs you: ngrok authtoken + static domain → `PUBLIC_BASE_URL`; `WEBSUB_SECRET` and `POLL_TOKEN` in `.env`.
+- Before T2.7: remove the `poll.yml` schedule (DECISIONS #14).
