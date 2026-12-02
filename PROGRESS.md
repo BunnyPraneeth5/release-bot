@@ -35,10 +35,17 @@
   - `threading.RLock` + temp file + `os.replace`. A corrupt file raises `StoreError` and is never overwritten. A failed write leaves the old file and no temp files. Records returned are copies.
   - 23 tests in `tests/test_store.py` (create, update flags, skipped = done, missing file, meta, corrupt file, failed write, 5 threads x 20 upserts). Full suite: 48 passing.
 
+- **T1.3 YouTube helpers**: `app/youtube.py`.
+  - `Video` model; `parse_feed` / `fetch_feed` (RSS to `Video` list, UTC datetimes, description included). Anything that isn't an RSS/Atom feed (HTML error or consent page) raises `FeedError`, so it's never read as "no new videos".
+  - `thumbnail_url`: HEAD maxres, fall back to hq on 404 or network error.
+  - Short check: checked on a real feed that the RSS link is `/shorts/ID` for Shorts and `/watch?v=ID` for videos, so `kind` comes from the feed for free. `check_kind` (HEAD `youtube.com/shorts/ID`, consent cookie, no redirects: 200 = short, redirect to /watch = video, else unknown) is the fallback; also checked live once. ARCHITECTURE.md updated.
+  - Sample feed `tests/fixtures/feed_sample.xml` (made-up videos, real structure). 33 tests, no network. Full suite: 81 passing.
+
 ### In progress
 - Nothing.
 
 ### Blockers / notes
+- Seen on the real feed: livestreams appear as `/watch` links like normal videos. That fits the Premiere/scheduled concern (DECISIONS #13); still to test in T2.7.
 - Windows: `os.replace` can fail with a permission error if another program (antivirus, an editor) has `posted.json` open at that moment. The error is raised, not hidden. If it shows up in practice, add a short retry.
 
 ### Next
