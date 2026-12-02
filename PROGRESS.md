@@ -50,19 +50,21 @@
 - **T1.5 Caption**: `app/caption.py`. Claude Haiku 5.5, effort low, 15s timeout, no retries. Title/description sent in tags with angle brackets removed; the model answers `SKIP` for injection/spam. Output cleaned (no links or @mentions, hook ≤ 140 chars, ≤ 5 hashtags). Any error, timeout, refusal, cut-off, SKIP or junk output gives an empty caption. 31 tests. Manual check: 5 real titles from your channel gave sensible captions (~1-1.5s each); an injection title got no caption.
 - **T1.6 Pipeline**: `process_video()` in `app/pipeline.py`. Per-video lock, skip if done, `POST_TYPES` filter (unwanted = skipped, unknown = retry next poll), caption generated once and stored so a retried platform reuses it, flag saved right after each successful post, `<platform>_error` kept for the status page. `is_recent()` age helper. 19 tests (new, done, title edit, failed-then-retried, caption fallback, post types, 5 simultaneous triggers post once). ARCHITECTURE.md data model updated.
 - **T1.7 poll.py + seed.py**: `run_poll()` (recent, not-done videos oldest first; saves `last_poll_at`). `poll.py` exits 1 on config/feed/store errors, 0 otherwise. `seed.py` marks feed videos done without touching existing records. 13 tests incl. "after seed, poll posts nothing" and "new upload posts once, then nothing". Real run: seeded 15 videos into `data/posted.json`, then `poll.py` said "nothing new".
-- **T1.8 `poll.yml`** (written, not yet run): cron `7,37 * * * *` + manual trigger, secrets from repo settings, `concurrency` group, commits `data/posted.json` back even if the poll step fails. YAML parses.
+- **T1.8 `poll.yml`**: cron `7,37 * * * *` + manual trigger, secrets from repo settings, `concurrency` group, commits `data/posted.json` back even if the poll step fails.
+  - Public repo created: https://github.com/BunnyPraneeth5/release-bot (history checked first: no `.env`, no real secret values in any commit; gitleaks still due in T3.2).
+  - GitHub didn't register the workflow from the repo's first push; a second push touching `poll.yml` fixed it.
+  - Manual run (2026-12-02, run 46938386770): success in 1m9s, Poll step "nothing new", secrets masked in the log, store commit `f80359c` "Update posted store" pushed by the bot. Done.
 - Full suite: 165 passing.
 
 ### In progress
 - **Phase 1 manual checks** (need you):
-  1. T1.7: upload a public test video, run `python poll.py`: it should post once; run again: nothing.
-  2. T1.8: create the GitHub repo and push, add the Actions secrets, click "Run workflow" and check the store commit appears.
+  1. T1.7: upload a public test video, run `python poll.py` (or wait for the scheduled Action): it should post once; run again: nothing.
 
 ### Blockers / notes
-- No GitHub remote yet. Pushing (and whether the repo is public now or at T3.2) is your call.
+- The scheduled Action commits `data/posted.json` every 30 min. Run `git pull --rebase` before pushing local work.
 - Seen on the real feed: livestreams appear as `/watch` links like normal videos. That fits the Premiere/scheduled concern (DECISIONS #13); still to test in T2.7.
 - Windows: `os.replace` can fail with a permission error if another program (antivirus, an editor) has `posted.json` open at that moment. The error is raised, not hidden. If it shows up in practice, add a short retry.
 
 ### Next
-- Finish the two Phase 1 manual checks above.
+- Finish the T1.7 upload check above.
 - Then Phase 2 (v2 push), starting with T2.1 Atom push parser.
