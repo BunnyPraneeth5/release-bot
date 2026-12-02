@@ -9,7 +9,7 @@ import pytest
 from app.youtube import PushError, parse_push
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-CHANNEL = "UCtestchannel000000000000"
+CHANNEL = "UCtestchannel00000000000"
 
 
 def load(name: str) -> bytes:

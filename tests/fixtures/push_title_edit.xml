@@ -4,18 +4,18 @@
      new upload, only `updated` is recent. -->
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
  <link rel="hub" href="https://pubsubhubbub.appspot.com"/>
- <link rel="self" href="https://www.youtube.com/xml/feeds/videos.xml?channel_id=UCtestchannel000000000000"/>
+ <link rel="self" href="https://www.youtube.com/xml/feeds/videos.xml?channel_id=UCtestchannel00000000000"/>
  <title>YouTube video feed</title>
  <updated>2026-12-03T19:30:02.120000001+00:00</updated>
  <entry>
   <id>yt:video:songCCCCCCC</id>
   <yt:videoId>songCCCCCCC</yt:videoId>
-  <yt:channelId>UCtestchannel000000000000</yt:channelId>
+  <yt:channelId>UCtestchannel00000000000</yt:channelId>
   <title>Neon Rain (Official Music Video) [Remastered]</title>
   <link rel="alternate" href="https://www.youtube.com/watch?v=songCCCCCCC"/>
   <author>
    <name>Zone Studios Test</name>
-   <uri>https://www.youtube.com/channel/UCtestchannel000000000000</uri>
+   <uri>https://www.youtube.com/channel/UCtestchannel00000000000</uri>
   </author>
   <published>2026-11-20T02:30:00+00:00</published>
   <updated>2026-12-03T19:30:02.120000001+00:00</updated>

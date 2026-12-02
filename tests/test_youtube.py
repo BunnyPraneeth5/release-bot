@@ -46,7 +46,7 @@ def test_parse_feed_fields(feed_bytes):
     assert v.description.startswith("A lighthouse keeper hears a broadcast")
     assert "& a lot of coffee" in v.description  # entities decoded
     assert (
-        v.channel_id == "UCtestchannel000000000000"
+        v.channel_id == "UCtestchannel00000000000"
     )  # entry-level id has the UC prefix
     assert v.channel_name == "Zone Studios Test"
     assert v.kind == "video"
@@ -125,8 +125,8 @@ def test_fetch_feed_requests_channel_url_and_parses(feed_bytes):
         seen.append(str(request.url))
         return httpx.Response(200, content=feed_bytes)
 
-    videos = fetch_feed("UCtestchannel000000000000", client=mock_client(handler))
-    assert seen == [rss_url("UCtestchannel000000000000")]
+    videos = fetch_feed("UCtestchannel00000000000", client=mock_client(handler))
+    assert seen == [rss_url("UCtestchannel00000000000")]
     assert len(videos) == 3
 
 

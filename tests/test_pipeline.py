@@ -26,7 +26,7 @@ def make_video(**overrides: Any) -> Video:
         published=datetime(2026, 12, 3, 19, 0, tzinfo=UTC),
         updated=None,
         description="desc",
-        channel_id="UCtestchannel000000000000",
+        channel_id="UCtestchannel00000000000",
         channel_name="Zone Studios Test",
         kind="video",
     )
