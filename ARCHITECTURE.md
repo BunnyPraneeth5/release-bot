@@ -58,6 +58,8 @@ One record per video:
 - A video counts as "done" when both flags are true, or when `skipped` is set.
 - `kind`: `video` or `short` (null if not checked, e.g. `POST_TYPES=both`).
 - `skipped`: null, or the reason it won't be posted (e.g. `"short"`, `"video"`). Skipped records are never checked again.
+- `caption`: generated once and reused, so a platform retried later gets the same caption ("" = posted without one).
+- `discord_error` / `telegram_error`: last failure message for that platform (secrets redacted), cleared on success.
 - Delivery is at least once: if the process dies after a post succeeds but before its flag is saved, that platform posts again on the next run. Rare and accepted.
 
 Store interface:
