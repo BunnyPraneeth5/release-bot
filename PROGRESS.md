@@ -18,6 +18,18 @@
 - Design review done: DECISIONS #12-17 added (push is a signal + RSS lookup, secret required, Premiere testing, v1 manual-only once v2 is live, both platforms always on, `POST_TYPES` videos/shorts/both with labels and retry-on-unknown). ARCHITECTURE.md, TASKS.md and `.env.example` updated to match. The JsonStore lock is now stdlib (`threading.Lock` + `os.replace`).
 - Captions switched from Gemini to Claude Haiku 5.5 (DECISIONS #18): `google-genai` replaced by `anthropic>=2.0` in requirements.txt; env vars are now `ANTHROPIC_API_KEY` / `CAPTION_MODEL`. Docs, README and `.env.example` updated.
 
+## Session 2 (2026-12-02)
+
+### Done
+- **T0.2 Accounts and keys** (manual, by you): `.env` filled in (gitignored, never committed). PowerShell tests passed for the Discord webhook, Telegram `sendMessage` (after fixing a 403: the bot needed admin rights to post) and the Anthropic key with Haiku 5.5. `PUBLIC_BASE_URL` stays empty until Phase 2.
+- **T1.1 Config**: `app/config.py`.
+  - `load_settings(mode)` with `"poller"` or `"server"`. Missing vars raise `ConfigError` naming them (never their values). Server mode also needs `PUBLIC_BASE_URL`, `WEBSUB_SECRET`, `POLL_TOKEN`; `STORE_BACKEND=supabase` needs the Supabase vars.
+  - Secrets are `SecretStr`. Empty values count as missing. Validates `POST_TYPES`, `STORE_BACKEND`, `MAX_VIDEO_AGE_HOURS` (> 0) and the channel ID format (`UC` + 24 chars). Trailing slash stripped from `PUBLIC_BASE_URL`.
+  - 25 tests in `tests/test_config.py`, all passing. Tests never read the real `.env`.
+  - Checked against your real `.env`: poller mode loads; server mode correctly reports `PUBLIC_BASE_URL` missing (expected until Phase 2).
+
+### In progress
+- Nothing.
+
 ### Next
-- **T0.2 Accounts and keys** (manual, needs you): fill in the placeholder `.env` (created locally, gitignored) with the Discord webhook, Telegram bot token + chat ID, Anthropic API key and YouTube channel ID, then curl test both.
-- Then Phase 1, starting with T1.1 Config.
+- **T1.2 Store (JsonStore)**.
