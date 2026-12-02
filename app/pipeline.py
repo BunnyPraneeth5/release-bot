@@ -13,12 +13,15 @@ and poll.py (T1.7) all call it, so the rules live in one spot:
 5. Post to each platform not yet true; save its flag right after it succeeds.
 
 The age filter is the caller's job (poll and push both apply ``is_recent``).
+``run_poll`` (poll.py, POST /poll) and ``handle_push`` (POST /websub) are the
+two callers.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -30,7 +33,15 @@ from app.caption import generate_caption
 from app.config import Settings
 from app.publishers import PostResult, send_discord, send_telegram
 from app.store import PLATFORMS, Store, is_done
-from app.youtube import Video, resolve_kind, thumbnail_url
+from app.youtube import (
+    FeedError,
+    PushError,
+    Video,
+    fetch_feed,
+    parse_push,
+    resolve_kind,
+    thumbnail_url,
+)
 
 log = logging.getLogger(__name__)
 
@@ -180,8 +191,6 @@ def run_poll(
     """Fetch the feed and run process_video on every recent, not-done video,
     oldest first so posts land in upload order. Raises FeedError if the feed
     can't be read (the caller decides how to report it)."""
-    from app.youtube import fetch_feed  # local import keeps module import light
-
     videos = fetch_feed(settings.youtube_channel_id or "", http)
     now = now or datetime.now(UTC)
     outcomes: list[Outcome] = []
@@ -194,3 +203,109 @@ def run_poll(
         outcomes.append(process(video, settings, store, http))
     store.set_meta("last_poll_at", now.isoformat(timespec="seconds"))
     return outcomes
+
+
+# -- push (POST /websub background task, T2.3) -----------------------------------
+
+# RSS can lag the push by a few minutes. Wait this long before each retry
+# (first lookup is immediate): lookups at 0, 15, 45, 90, 120 s. After that the
+# backup poll gets it (DECISIONS #12).
+RSS_RETRY_DELAYS: tuple[float, ...] = (15, 30, 45, 30)
+
+
+def _find_in_feed(
+    video_id: str,
+    settings: Settings,
+    http: httpx.Client,
+    sleep: Callable[[float], None],
+    delays: tuple[float, ...],
+) -> Video | None:
+    attempts = (0.0, *delays)
+    for n, delay in enumerate(attempts, start=1):
+        if delay:
+            sleep(delay)
+        try:
+            videos = fetch_feed(settings.youtube_channel_id or "", http)
+        except FeedError as exc:
+            log.warning(
+                "video=%s feed lookup failed (attempt %d/%d): %s",
+                video_id,
+                n,
+                len(attempts),
+                exc,
+            )
+            continue
+        for v in videos:
+            if v.id == video_id:
+                return v
+        log.info("video=%s not in feed yet (attempt %d/%d)", video_id, n, len(attempts))
+    return None
+
+
+def handle_push(
+    body: bytes,
+    settings: Settings,
+    store: Store,
+    http: httpx.Client,
+    *,
+    process: Callable[..., Outcome] = process_video,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    retry_delays: tuple[float, ...] = RSS_RETRY_DELAYS,
+) -> list[tuple[str, str]]:
+    """Handle one verified (signed) push. Runs after the 204 has been sent.
+
+    The push only says which video changed. Posts use the RSS feed's data for
+    it, never the push body's title (DECISIONS #12). Returns (video_id,
+    result) pairs, where result is a skip reason or the Outcome status.
+    """
+    now = clock()
+    store.set_meta("last_push_at", now.isoformat(timespec="seconds"))
+    try:
+        push = parse_push(body)
+    except PushError as exc:
+        log.warning("push ignored: %s", exc)
+        return []
+
+    results: list[tuple[str, str]] = []
+
+    def skip(video_id: str, reason: str) -> None:
+        log.info("skipped video=%s reason=%s", video_id, reason)
+        results.append((video_id, reason))
+
+    for d in push.deleted:
+        skip(d.video_id or "?", "deleted")
+
+    for entry in push.entries:
+        log.info("push received video=%s", entry.video_id)
+        if entry.channel_id != settings.youtube_channel_id:
+            skip(entry.video_id, "wrong_channel")
+            continue
+        if store.is_done(entry.video_id):  # duplicate push or title edit
+            skip(entry.video_id, "already_done")
+            continue
+        # Cheap early exit for edits of old videos; the RSS date decides below.
+        if entry.published is not None and now - entry.published > timedelta(
+            hours=settings.max_video_age_hours
+        ):
+            skip(entry.video_id, "too_old")
+            continue
+
+        video = _find_in_feed(entry.video_id, settings, http, sleep, retry_delays)
+        if video is None:
+            skip(entry.video_id, "not_in_feed")  # the backup poll will retry
+            continue
+        if not is_recent(video, settings.max_video_age_hours, now):
+            skip(entry.video_id, "too_old")
+            continue
+
+        outcome = process(video, settings, store, http)
+        log.info(
+            "push processed video=%s status=%s posted=%s failed=%s",
+            video.id,
+            outcome.status,
+            outcome.posted,
+            list(outcome.failed),
+        )
+        results.append((video.id, outcome.status))
+    return results

@@ -1,8 +1,7 @@
 """FastAPI app and routes.
 
-Done: GET /websub (T2.2).
-Not implemented yet: POST /websub (T2.3), POST /poll (T2.5), GET /health and
-GET / (T2.6).
+Done: GET /websub (T2.2), POST /websub (T2.3).
+Not implemented yet: POST /poll (T2.5), GET /health and GET / (T2.6).
 
 Run as ONE process (``uvicorn app.main:app``, no ``--workers``): the per-video
 lock in pipeline.py lives in memory.
@@ -22,17 +21,19 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from fastapi import FastAPI, Query, Request, Response
+from fastapi import BackgroundTasks, FastAPI, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 
 from app.config import Settings, load_settings
-from app.pipeline import Outcome, process_video
+from app.pipeline import Outcome, handle_push, process_video
 from app.store import JsonStore, Store
-from app.websub import topic_url
+from app.websub import topic_url, verify_signature
 
 log = logging.getLogger("app.main")
 
 VALID_VERIFY_MODES = {"subscribe", "unsubscribe"}
+# A real push is ~1-2 KB. Anything far bigger is not from the hub.
+MAX_PUSH_BYTES = 256 * 1024
 
 
 def _utcnow() -> datetime:
@@ -136,6 +137,45 @@ def create_app(
             log.info("websub unsubscribed")
 
         return PlainTextResponse(challenge, status_code=200)
+
+    # -- POST /websub: push notification (T2.3) ---------------------------------
+
+    @app.post("/websub", status_code=204)
+    async def websub_notify(request: Request, background: BackgroundTasks) -> Response:
+        """Always 204 (the spec wants 2xx even for bodies we reject, so the hub
+        doesn't retry them). Only signed pushes get processed, in the
+        background, after the response has gone out."""
+        c = ctx(request)
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > MAX_PUSH_BYTES:
+            log.warning("push ignored: body too large (%s bytes)", declared)
+            return Response(status_code=204)
+        body = await request.body()
+        if len(body) > MAX_PUSH_BYTES:
+            log.warning("push ignored: body too large (%d bytes)", len(body))
+            return Response(status_code=204)
+
+        secret = (
+            c.settings.websub_secret.get_secret_value()
+            if c.settings.websub_secret
+            else None
+        )
+        header = request.headers.get("x-hub-signature")
+        if not verify_signature(body, header, secret):
+            log.warning("push ignored: %s signature", "bad" if header else "missing")
+            return Response(status_code=204)
+
+        background.add_task(
+            handle_push,
+            body,
+            c.settings,
+            c.store,
+            c.http,
+            process=c.process,
+            sleep=c.sleep,
+            clock=c.clock,
+        )
+        return Response(status_code=204)
 
     return app
 
