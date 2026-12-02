@@ -1,0 +1,66 @@
+# v1 baseline: poll the channel RSS feed every 30 min and post new videos.
+# Once v2 (push) is live, remove the `schedule` block so this only runs by hand
+# (DECISIONS #14), otherwise v1 and v2 would both post the same video.
+#
+# Repo settings -> Secrets and variables -> Actions:
+#   Secrets:   YOUTUBE_CHANNEL_ID, DISCORD_WEBHOOK_URL, TELEGRAM_BOT_TOKEN,
+#              TELEGRAM_CHAT_ID, ANTHROPIC_API_KEY (optional)
+#   Variables (optional): CAPTION_MODEL, POST_TYPES, MAX_VIDEO_AGE_HOURS
+
+name: v1 poll
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write  # to commit data/posted.json back
+
+concurrency:
+  group: poll
+  cancel-in-progress: false  # never kill a run mid-post
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Poll
+        env:
+          YOUTUBE_CHANNEL_ID: ${{ secrets.YOUTUBE_CHANNEL_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CAPTION_MODEL: ${{ vars.CAPTION_MODEL }}
+          POST_TYPES: ${{ vars.POST_TYPES }}
+          MAX_VIDEO_AGE_HOURS: ${{ vars.MAX_VIDEO_AGE_HOURS }}
+          STORE_BACKEND: json
+        run: python poll.py
+
+      # Runs even if Poll failed, so flags saved before the failure are kept
+      # (otherwise the next run would post those videos again).
+      - name: Commit store
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/posted.json
+          if git diff --cached --quiet; then
+            echo "store unchanged"
+          else
+            git commit -m "Update posted store"
+            git pull --rebase --autostash
+            git push
+          fi
