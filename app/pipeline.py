@@ -164,3 +164,33 @@ def process_video(
 
 def _secret(value) -> str:
     return value.get_secret_value() if value is not None else ""
+
+
+# -- polling (poll.py now, POST /poll in T2.5) -----------------------------------
+
+
+def run_poll(
+    settings: Settings,
+    store: Store,
+    http: httpx.Client,
+    *,
+    now: datetime | None = None,
+    process: Callable[..., Outcome] = process_video,
+) -> list[Outcome]:
+    """Fetch the feed and run process_video on every recent, not-done video,
+    oldest first so posts land in upload order. Raises FeedError if the feed
+    can't be read (the caller decides how to report it)."""
+    from app.youtube import fetch_feed  # local import keeps module import light
+
+    videos = fetch_feed(settings.youtube_channel_id or "", http)
+    now = now or datetime.now(UTC)
+    outcomes: list[Outcome] = []
+    for video in sorted(videos, key=lambda v: v.published):
+        if store.is_done(video.id):
+            continue
+        if not is_recent(video, settings.max_video_age_hours, now):
+            log.info("skipped video=%s reason=too_old", video.id)
+            continue
+        outcomes.append(process(video, settings, store, http))
+    store.set_meta("last_poll_at", now.isoformat(timespec="seconds"))
+    return outcomes
