@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- Made-up ids, structure from YouTube's push notification docs. -->
+<feed xmlns:at="http://purl.org/atompub/tombstones/1.0" xmlns="http://www.w3.org/2005/Atom">
+ <at:deleted-entry ref="yt:video:vidAAAAAAAA" when="2026-12-03T21:00:00.000000000+00:00">
+  <link href="https://www.youtube.com/watch?v=vidAAAAAAAA"/>
+  <at:by>
+   <name>Zone Studios Test</name>
+   <uri>https://www.youtube.com/channel/UCtestchannel000000000000</uri>
+  </at:by>
+ </at:deleted-entry>
+</feed>
