@@ -66,7 +66,7 @@ Store interface:
 - `all_ids() -> set[str]`
 - `get_meta(key)` / `set_meta(key, value)` for lease expiry, last push time, last post time.
 
-JsonStore writes to `data/posted.json` under a `threading.Lock`, writing a temp file and swapping it in with `os.replace` (atomic, no extra dependency). Safe for one process only. SupabaseStore uses a `posted_videos` table plus a `meta` table.
+JsonStore file layout: `{"videos": {VIDEO_ID: record}, "meta": {key: value}}`. A corrupt or unreadable file raises an error instead of being reset (a reset would repost everything). JsonStore writes to `data/posted.json` under a `threading.Lock`, writing a temp file and swapping it in with `os.replace` (atomic, no extra dependency). Safe for one process only. SupabaseStore uses a `posted_videos` table plus a `meta` table.
 
 ## v1 flow (polling)
 1. GitHub Actions runs `poll.py` (on a schedule until v2 is live, then manual only; see DECISIONS #14).

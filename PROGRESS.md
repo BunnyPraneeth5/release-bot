@@ -28,8 +28,18 @@
   - 25 tests in `tests/test_config.py`, all passing. Tests never read the real `.env`.
   - Checked against your real `.env`: poller mode loads; server mode correctly reports `PUBLIC_BASE_URL` missing (expected until Phase 2).
 
+- **T1.2 Store (JsonStore)**: `app/store.py`.
+  - `Store` base class (for SupabaseStore in T4.1) and `JsonStore`: `get`, `upsert`, `all_ids`, `get_meta`, `set_meta`, plus `is_done`.
+  - Done = both flags `True` (real booleans only) or `skipped` set. New records start with both flags false, `kind`/`skipped` null and `first_seen`.
+  - File layout `{"videos": ..., "meta": ...}`; `data/posted.json` updated to it (empty). ARCHITECTURE.md notes the layout.
+  - `threading.RLock` + temp file + `os.replace`. A corrupt file raises `StoreError` and is never overwritten. A failed write leaves the old file and no temp files. Records returned are copies.
+  - 23 tests in `tests/test_store.py` (create, update flags, skipped = done, missing file, meta, corrupt file, failed write, 5 threads x 20 upserts). Full suite: 48 passing.
+
 ### In progress
 - Nothing.
 
+### Blockers / notes
+- Windows: `os.replace` can fail with a permission error if another program (antivirus, an editor) has `posted.json` open at that moment. The error is raised, not hidden. If it shows up in practice, add a short retry.
+
 ### Next
-- **T1.2 Store (JsonStore)**.
+- **T1.3 YouTube helpers** (RSS parsing, thumbnails, Short check).
