@@ -41,6 +41,12 @@
   - Short check: checked on a real feed that the RSS link is `/shorts/ID` for Shorts and `/watch?v=ID` for videos, so `kind` comes from the feed for free. `check_kind` (HEAD `youtube.com/shorts/ID`, consent cookie, no redirects: 200 = short, redirect to /watch = video, else unknown) is the fallback; also checked live once. ARCHITECTURE.md updated.
   - Sample feed `tests/fixtures/feed_sample.xml` (made-up videos, real structure). 33 tests, no network. Full suite: 81 passing.
 
+- **T1.4 Publishers**: `app/publishers.py`.
+  - `send_discord` (one embed, label in message content, `allowed_mentions: {"parse": []}`, no empty description, 429: wait `retry_after` up to 10s and retry once) and `send_telegram` (sendPhoto, plain text, caption ≤ 1024 with the caption trimmed before the title so the link always survives; if Telegram rejects the photo, falls back to sendMessage).
+  - Both return `PostResult(ok, error)` and never raise. `httpx`/`httpcore` loggers set to WARNING; token and webhook URL redacted from every error and log line.
+  - 25 tests (payload shape, labels, trimming, retries, photo fallback, network errors, no secret in errors or logs). Full suite: 106 passing.
+  - Manual check (2026-12-02): one real post of the newest video on your channel to both test channels, captioned "[TEST] Release Bot publisher check (T1.4)". Discord OK, Telegram OK. Please confirm they look right.
+
 ### In progress
 - Nothing.
 
@@ -49,4 +55,4 @@
 - Windows: `os.replace` can fail with a permission error if another program (antivirus, an editor) has `posted.json` open at that moment. The error is raised, not hidden. If it shows up in practice, add a short retry.
 
 ### Next
-- **T1.4 Publishers** (Discord embed, Telegram sendPhoto, labels, no token in logs). Ends with one real post to both test channels.
+- **T1.5 Caption** (Claude Haiku 5.5, 15s timeout, fallback, output cleanup). Ends with one real caption to review together.
