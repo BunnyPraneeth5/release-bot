@@ -79,7 +79,11 @@
 - **T2.5 `POST /poll`**: Bearer token (constant-time compare; 401 + `WWW-Authenticate` otherwise). Runs the existing `run_poll()` (same pipeline, so no double posts) and returns JSON with what was processed (platform names only, no error text). Feed error: 502. Lease renewal: if `lease_expires_at` is missing, unreadable or within 48h, it sends a subscribe request to the hub, even when the feed failed; a renewal failure doesn't fail the poll. The hub request lives in `app/websub.py` (`subscribe()`, `needs_renewal()`) so `scripts/subscribe.py` can reuse it in T2.4. The secret is never logged or returned. 25 tests (auth fail, nothing new, missed video, half-posted retried, renewal cases).
 - **T2.6 `/health` + `/`**: `/health` gives `{"status": "ok"}`. `/` shows channel, `POST_TYPES`, lease expiry, last push / poll / post and the last 5 videos the bot really posted (seeded, skipped and not-yet-posted records left out). No secrets and no error text (a test checks every secret value). 6 tests.
 - Real startup check: `app.main:app` with your real `.env` (only the three server vars set to dummy values for that one process) started fine. `/health` ok; status page shows your channel and 0 recent posts (all 15 are seeded); a wrong topic gave 404, `/poll` without a token 401, an unsigned push 204. Read-only requests only; `data/posted.json` unchanged.
-- Full suite: 253 passing.
+- **Config**: `PUBLIC_BASE_URL` must be a full `https://` URL (the hub needs a full URL, and WebSub only sends `hub.secret` to https). Caught a domain-only value in your `.env`.
+- **T2.4 Subscribe**: `scripts/subscribe.py` checks `PUBLIC_BASE_URL/health` first (stops before asking the hub if the server or tunnel is down), sends the subscribe request via `app/websub.subscribe()`, then waits up to 60 s for the lease to appear on the status page. Exit 0 verified / 1 problem / 2 accepted but not verified. `--unsubscribe`, `--no-wait`. 9 tests.
+  - Live run (2026-12-03): server + ngrok static domain (`*.ngrok-free.dev`) + subscribe. The first attempt stopped at the health check (502) because the server had been started before `.env` was fixed. After a restart: verified; status page shows `lease_expires_at` = 2026-12-08T10:34:13+00:00 (5-day lease). The topic URL (`/xml/feeds/` form) matched exactly. Done.
+  - Still to check on the first real push (T2.7): the actual payload fields. ngrok's inspector at http://127.0.0.1:4040 shows the full request body, so no extra logging is needed.
+- Full suite: 266 passing.
 
 ### In progress
 - Nothing.
@@ -91,5 +95,5 @@
 - Still open from Phase 1: the T1.7 upload check.
 
 ### Next
-- T2.4 `scripts/subscribe.py` + live subscribe. Needs you first: ngrok authtoken + static domain → `PUBLIC_BASE_URL`; `WEBSUB_SECRET` and `POLL_TOKEN` in `.env`.
-- Before T2.7: remove the `poll.yml` schedule (DECISIONS #14).
+- T2.7 end-to-end. First: remove the `poll.yml` schedule and push (DECISIONS #14).
+- The local server writes runtime state (lease, last push/post) into `data/posted.json`, which git tracks for v1. It will show as modified locally; don't commit it with code changes.
