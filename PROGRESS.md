@@ -91,7 +91,14 @@
   - Bonus: YouTube also pushed an edit of an older seeded video (`eW-JN0wRTzE`, published Nov 28): skipped `already_done`.
   - **Real push payload (T2.1 check)**, read from ngrok's inspector: exactly the documented fields (videoId, channelId, title, link, author, published, updated with nanoseconds); **no description**; signed `sha1`; User-Agent `FeedFetcher-Google`. The push link is `/shorts/ID` for Shorts too. The parser and fixtures match.
 - **Logging fix**: the anthropic 2.x SDK uses its own HTTP stack (`httpx2` / `httpcore2`), which logged the Anthropic request URL at INFO (no secret in it; the key is in a header). Both loggers are now at WARNING like httpx/httpcore. 3 tests. Applies after the next server restart.
-- Full suite: 269 passing.
+- **T2.7 test 4 (Premiere), in progress.** The Premiere was an older video (uploaded unlisted 2026-07-18) set as a Premiere. Pushes seen:
+  - 13:41 and 13:45 UTC: `published: 2026-07-18`; skipped `too_old`; not in RSS. **Nothing posted early.**
+  - 13:48:26 UTC: same video, `published` **changed to 2026-12-03T13:45:15**, then 1 s later an `at:deleted-entry` for it (sent when a video leaves public view, not only on delete). Not in RSS after 5 lookups: `not_in_feed`. Nothing posted.
+  - So YouTube does reset `published` at some point. Go-live still to watch.
+  - Also: `n9Z_JyMSGKg`, a Short made public at 13:39:07 UTC, was posted 9 s later (correct for `POST_TYPES=both`).
+- **First-seen-in-feed rule (DECISIONS #19)**: a video is new enough if `published` is within the window OR it first appeared in the public RSS feed within the window. `meta.feed_first_seen` is updated on every feed read; the first read (or `seed.py`) marks the current feed as "already public" so restarts never announce old videos; never pruned. Old-dated pushes get one RSS lookup, no retries. 11 new tests; a mutation check (rule off) fails 3 of them. ARCHITECTURE.md updated.
+  - Server restarted on the new code; a `/poll` started tracking with the 15 current videos (Premiere not among them, so it counts as new when it goes public). `processed: []`.
+- Full suite: 279 passing.
 
 ### In progress
 - Nothing.
@@ -103,6 +110,6 @@
 - Still open from Phase 1: the T1.7 upload check.
 
 ### Next
-- T2.7 remaining: scheduled Premiere (not announced before live), private then public, Short with `POST_TYPES=videos` (skipped). Optional: a regular public video ("New video" label).
+- T2.7 remaining: Premiere go-live (should post once it's in RSS), private then public, Short with `POST_TYPES=videos` (skipped). Optional: a regular public video ("New video" label).
 - Phase 1 T1.7 upload check: covered by T2.7 test 3 (`/poll` runs the same `run_poll()` as `poll.py`).
 - The local server writes runtime state (lease, last push/post) into `data/posted.json`, which git tracks for v1. It will show as modified locally; don't commit it with code changes.
