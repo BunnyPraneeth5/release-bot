@@ -98,6 +98,11 @@
   - Also: `n9Z_JyMSGKg`, a Short made public at 13:39:07 UTC, was posted 9 s later (correct for `POST_TYPES=both`).
 - **First-seen-in-feed rule (DECISIONS #19)**: a video is new enough if `published` is within the window OR it first appeared in the public RSS feed within the window. `meta.feed_first_seen` is updated on every feed read; the first read (or `seed.py`) marks the current feed as "already public" so restarts never announce old videos; never pruned. Old-dated pushes get one RSS lookup, no retries. 11 new tests; a mutation check (rule off) fails 3 of them. ARCHITECTURE.md updated.
   - Server restarted on the new code; a `/poll` started tracking with the 15 current videos (Premiere not among them, so it counts as new when it goes public). `processed: []`.
+- **T2.7 test 4 (Premiere), result.** New video "TermFPS Bloopers" (`Z7yTrSzGJTg`), scheduled for 14:00 UTC:
+  - 13:55 UTC push when scheduled (`published` = today 13:50); not in RSS; `not_in_feed` after 5 lookups. Nothing posted.
+  - **Around 13:58-13:59 the video appeared in RSS while still upcoming.** Watch page: `isUpcoming: true`, `startTimestamp` 14:00 UTC, `playabilityStatus: LIVE_STREAM_OFFLINE`. No push or poll happened in that window, so nothing posted, but a `/poll` (or the hourly `ping.yml` when deployed) **would have announced it early**.
+  - 14:00:19 push at go-live; first lookup missed it (RSS answers can differ between requests), second found it ("first seen in feed"); posted to Discord and Telegram at 14:00:41. Once. Page then: `isLiveNow: true`, status `OK`.
+  - Verdict: correct at go-live, but there's an early-announce gap before it. Fix proposed: a "live yet?" check on the watch page before posting (DECISIONS #13).
 - Full suite: 279 passing.
 
 ### In progress
@@ -110,6 +115,7 @@
 - Still open from Phase 1: the T1.7 upload check.
 
 ### Next
-- T2.7 remaining: Premiere go-live (should post once it's in RSS), private then public, Short with `POST_TYPES=videos` (skipped). Optional: a regular public video ("New video" label).
+- Decide on the Premiere live check (upcoming in RSS before go-live).
+- T2.7 remaining: private then public, Short with `POST_TYPES=videos` (skipped). Optional: a regular public video ("New video" label).
 - Phase 1 T1.7 upload check: covered by T2.7 test 3 (`/poll` runs the same `run_poll()` as `poll.py`).
 - The local server writes runtime state (lease, last push/post) into `data/posted.json`, which git tracks for v1. It will show as modified locally; don't commit it with code changes.
