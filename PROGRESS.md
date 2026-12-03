@@ -83,7 +83,15 @@
 - **T2.4 Subscribe**: `scripts/subscribe.py` checks `PUBLIC_BASE_URL/health` first (stops before asking the hub if the server or tunnel is down), sends the subscribe request via `app/websub.subscribe()`, then waits up to 60 s for the lease to appear on the status page. Exit 0 verified / 1 problem / 2 accepted but not verified. `--unsubscribe`, `--no-wait`. 9 tests.
   - Live run (2026-12-03): server + ngrok static domain (`*.ngrok-free.dev`) + subscribe. The first attempt stopped at the health check (502) because the server had been started before `.env` was fixed. After a restart: verified; status page shows `lease_expires_at` = 2026-12-08T10:34:13+00:00 (5-day lease). The topic URL (`/xml/feeds/` form) matched exactly. Done.
   - Still to check on the first real push (T2.7): the actual payload fields. ngrok's inspector at http://127.0.0.1:4040 shows the full request body, so no extra logging is needed.
-- Full suite: 266 passing.
+- **poll.yml manual only** (DECISIONS #14), pushed with all Phase 2 commits (checked first: no `.env` values in any of them). Note: the Action only ever ran once, by hand; the 30-min schedule never fired on GitHub.
+- **T2.7 end-to-end (in progress)**, server + ngrok + live subscription:
+  1. Upload (a Short, `hULn6ur1GRc`): published 13:20:46 UTC, push at 13:20:48, found in RSS on the first lookup, caption ok, posted to Discord and Telegram by 13:20:54. **~8 s from publish to post.** Saved as `kind: short` from the RSS `/shorts/` link. Passed.
+  2. Title edit of the same Short (hashtags added): push at 13:22:35, skipped `already_done`, no repost. Passed.
+  3. `POST /poll` with the token: `processed: []`, no renewal (lease 5 days out); no token gave 401. Passed.
+  - Bonus: YouTube also pushed an edit of an older seeded video (`eW-JN0wRTzE`, published Nov 28): skipped `already_done`.
+  - **Real push payload (T2.1 check)**, read from ngrok's inspector: exactly the documented fields (videoId, channelId, title, link, author, published, updated with nanoseconds); **no description**; signed `sha1`; User-Agent `FeedFetcher-Google`. The push link is `/shorts/ID` for Shorts too. The parser and fixtures match.
+- **Logging fix**: the anthropic 2.x SDK uses its own HTTP stack (`httpx2` / `httpcore2`), which logged the Anthropic request URL at INFO (no secret in it; the key is in a header). Both loggers are now at WARNING like httpx/httpcore. 3 tests. Applies after the next server restart.
+- Full suite: 269 passing.
 
 ### In progress
 - Nothing.
@@ -95,5 +103,6 @@
 - Still open from Phase 1: the T1.7 upload check.
 
 ### Next
-- T2.7 end-to-end. First: remove the `poll.yml` schedule and push (DECISIONS #14).
+- T2.7 remaining: scheduled Premiere (not announced before live), private then public, Short with `POST_TYPES=videos` (skipped). Optional: a regular public video ("New video" label).
+- Phase 1 T1.7 upload check: covered by T2.7 test 3 (`/poll` runs the same `run_poll()` as `poll.py`).
 - The local server writes runtime state (lease, last push/post) into `data/posted.json`, which git tracks for v1. It will show as modified locally; don't commit it with code changes.
