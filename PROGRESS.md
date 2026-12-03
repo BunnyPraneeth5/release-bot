@@ -117,7 +117,7 @@
 - Not run against a live hub yet (TestClient runs the real startup and background tasks). The first live run is T2.4.
 - Starting `uvicorn` with your current `.env` fails on purpose with "Missing ... PUBLIC_BASE_URL, WEBSUB_SECRET, POLL_TOKEN" until those are set (needed for T2.4).
 - The status page reads each record separately (fine for a few hundred videos; SupabaseStore can do it in one query later).
-- Still open from Phase 1: the T1.7 upload check.
+- Phase 1 T1.7 upload check: covered by T2.7 test 3 (`/poll` runs the same `run_poll()` as `poll.py`).
 
 ### Next
 - Record the demo (T3.3): takes, voice-over, then motion graphics + edit in a new session in the video-edit folder.
