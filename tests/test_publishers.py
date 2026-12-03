@@ -1,9 +1,9 @@
 """Tests for app.publishers. No network: httpx.MockTransport with fake secrets."""
 
 import json
-from typing import Any
 import logging
 from datetime import UTC, datetime
+from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
@@ -295,6 +295,7 @@ def test_send_telegram_ok_false_is_failure():
     assert not send_telegram(TOKEN, CHAT, make_video(), "", THUMB, "video", client).ok
 
 
-def test_httpx_request_logging_is_quiet():
-    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
-    assert logging.getLogger("httpcore").getEffectiveLevel() >= logging.WARNING
+@pytest.mark.parametrize("name", ["httpx", "httpcore", "httpx2", "httpcore2"])
+def test_http_request_logging_is_quiet(name):
+    # httpx2/httpcore2: the anthropic 2.x SDK's own HTTP stack (seen logging at INFO live)
+    assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING

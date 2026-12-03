@@ -25,7 +25,11 @@ from app.youtube import Video
 log = logging.getLogger(__name__)
 
 # httpx logs every request URL at INFO, and the Telegram token is in the URL.
-for _name in ("httpx", "httpcore"):
+# The anthropic 2.x SDK ships its own copy (httpx2 / httpcore2), so quiet those
+# too: nothing secret goes through them today, but request URLs never get
+# logged at INFO (seen live on 2026-12-03).
+QUIET_LOGGERS = ("httpx", "httpcore", "httpx2", "httpcore2")
+for _name in QUIET_LOGGERS:
     logging.getLogger(_name).setLevel(logging.WARNING)
 
 TIMEOUT = 15.0
