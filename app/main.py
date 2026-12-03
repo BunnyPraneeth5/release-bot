@@ -1,7 +1,7 @@
 """FastAPI app and routes.
 
-Done: GET /websub (T2.2), POST /websub (T2.3), POST /poll (T2.5).
-Not implemented yet: GET /health and GET / (T2.6).
+Routes: GET/POST /websub (T2.2, T2.3), POST /poll (T2.5), GET /health and GET /
+(T2.6).
 
 Run as ONE process (``uvicorn app.main:app``, no ``--workers``): the per-video
 lock in pipeline.py lives in memory.
@@ -249,7 +249,48 @@ def create_app(
             status_code=200 if error is None else 502,
         )
 
+    # -- GET /health and GET / (T2.6) -------------------------------------------
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/")
+    def status(request: Request) -> dict[str, object]:
+        """Public status page: no secrets, no error text, no URLs with tokens."""
+        c = ctx(request)
+        return {
+            "channel": c.settings.youtube_channel_id,
+            "post_types": c.settings.post_types,
+            "lease_expires_at": c.store.get_meta("lease_expires_at"),
+            "last_push_at": c.store.get_meta("last_push_at"),
+            "last_poll_at": c.store.get_meta("last_poll_at"),
+            "last_post_at": c.store.get_meta("last_post_at"),
+            "recent_posts": recent_posts(c.store),
+        }
+
     return app
+
+
+RECENT_POSTS = 5
+_PUBLIC_FIELDS = ("title", "published", "kind", "discord", "telegram", "first_seen")
+
+
+def recent_posts(store: Store, limit: int = RECENT_POSTS) -> list[dict[str, object]]:
+    """Videos the bot actually posted (at least one platform), newest first.
+    Seeded videos were never posted, and skipped ones never will be."""
+    rows = []
+    for video_id in store.all_ids():
+        record = store.get(video_id)
+        if not record or record.get("seeded") or record.get("skipped"):
+            continue
+        if not (record.get("discord") is True or record.get("telegram") is True):
+            continue
+        rows.append(
+            {"video_id": video_id, **{k: record.get(k) for k in _PUBLIC_FIELDS}}
+        )
+    rows.sort(key=lambda r: str(r.get("first_seen") or ""), reverse=True)
+    return rows[:limit]
 
 
 def _parse_lease(value: str | None) -> int | None:
