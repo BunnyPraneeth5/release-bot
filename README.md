@@ -132,6 +132,7 @@ pytest
 - The hub's push timing is up to Google. Usually seconds, not guaranteed. The backup check covers misses, but locally nothing runs it on a schedule.
 - A Premiere can be posted up to about a minute before it starts (during YouTube's countdown). That's accepted.
 - YouTube's feed only lists the 15 newest videos, so an old video made public may not appear in it if 15 newer ones exist.
+- Several videos at once are fine (each gets its own post), but a batch of **more than 15** at once can lose the oldest ones, and big bursts can hit Discord/Telegram rate limits. Not tested at that scale; see "Scaling to big studios" below.
 - Hosting (Render) and a database store (Supabase) are planned but not built: the store is a local JSON file.
 
 ## Future work
@@ -149,6 +150,16 @@ pytest
 **Dashboard**
 - Post history, failed posts with a Retry button, settings without editing files (post types, platforms, caption style).
 - Several YouTube channels and several Discord/Telegram destinations from one bot.
+
+**Scaling to big studios** (channels that publish many videos at once)
+
+| Limit today | Why | Fix |
+|---|---|---|
+| A batch of more than 15 videos at once can lose the oldest ones | The bot confirms every video in YouTube's RSS feed, which only lists the 15 newest | Look videos up with the YouTube Data API instead (any video by ID, no 15-item limit) |
+| Bursts can hit Discord/Telegram rate limits | Each video posts right away; on "too many requests" the bot waits and retries once, then leaves it for the next backup check | A posting queue that spaces posts out per platform and retries with backoff |
+| Rate-limited or missed posts wait for the next backup check | Locally nothing runs `/poll` on a schedule | Run the backup check on a schedule (hourly `ping.yml` when deployed, or a built-in timer) |
+| A batch can land slightly out of upload order | Pushes are handled in parallel | Post through the same queue, ordered by publish time |
+| Many simultaneous pushes mean many RSS requests | Each push fetches the feed itself (with retries) | Share one feed read across pushes that arrive together (short cache), or use the Data API |
 
 ## Built with
 Python, FastAPI, httpx, feedparser, defusedxml, Claude (Haiku 5.5), Discord webhooks, Telegram Bot API, YouTube WebSub, GitHub Actions, ngrok. Built with AI coding tools: Claude Code.
