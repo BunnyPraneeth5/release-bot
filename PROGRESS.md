@@ -124,3 +124,22 @@
 - Add the video link to README.md when it's uploaded (check it opens in incognito).
 - Optional: gitleaks scan; Phase 4 (Supabase store, Render deploy, `ping.yml`).
 - Local only: `data/posted.json` has runtime changes from the live tests (lease, feed tracking, posts). Don't commit them with code.
+
+## Session 4 (2026-12-04)
+
+### Done
+- **README**: added "Scaling to big studios" to Future work (15-video feed limit -> Data API, rate limits -> posting queue with backoff, backup check on a schedule, upload order, shared feed read). Pushed.
+- **T3.3 demo, recording done**: two screen takes plus a separate voiceover (3:21) with its transcript. All copied (originals untouched) to the video-edit folder `raw/ReleaseBot/`, with `Notes.md` (project facts, transcript fixes, false starts to cut).
+  - During the take the Discord post appeared about 3 min late on screen. Server log: the bot sent it ~6 s after publish (00:32:52 IST), so the delay was on Discord's side. The edit trims the wait and doesn't claim it was instant.
+  - Voiceover fact check vs the repo: "8-10 seconds" is fine (tested 6-8 s); "worst case about 1 minute" was never measured; Render deploy is planned, not built. Kept off on-screen text as facts.
+
+### In progress
+- T3.3: editing (explainer style with motion graphics) in a new session in the video-edit folder.
+
+### Blockers / notes
+- None.
+
+### Next
+- Finish and upload the demo video, then add its link to README.md (check it opens in incognito).
+- Optional: gitleaks scan; Phase 4 (Supabase store, Render deploy, `ping.yml`).
+- Local only: `data/posted.json` runtime changes stay uncommitted.
