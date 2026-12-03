@@ -109,6 +109,11 @@ Trade-offs:
 - A push with an old upload date now gets one RSS lookup (no retries) instead of being skipped outright: edits of old videos stay cheap, and if RSS lags for a newly public one, the backup poll catches it.
 - Known gaps: (1) the feed only lists the 15 newest videos (assumed to be by upload date), so an old video made public may never appear in it if 15 newer ones exist; still to see live. (2) If a newer video is deleted, a video that was never in the feed while the bot ran could slide into the 15 and be announced. Rare; accepted.
 
+## 20. Premieres: posting during the countdown is fine, no "live yet?" check (closes #13)
+- Seen live on 2026-12-03: a scheduled Premiere is not in RSS when scheduled, appears in RSS about 1-2 minutes before its start time, and the go-live push came at the start time. The bot posted 22 s later, during YouTube's start countdown, before the video plays.
+- If a backup poll happens to run in those minutes before the start, the post can go out up to ~2 minutes early. That lands while viewers are in the waiting room, which is fine (even useful) for a release announcement.
+- So no watch-page "is it live?" check: it would add an unofficial page request per video for no real gain. Revisit if Premieres ever show up in RSS much earlier.
+
 ## Future work
 - Drive to YouTube upload flow (needs OAuth, verified app, upload quota).
 - Multiple channels from one server.

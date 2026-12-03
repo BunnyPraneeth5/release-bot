@@ -104,6 +104,11 @@
   - 14:00:19 push at go-live; first lookup missed it (RSS answers can differ between requests), second found it ("first seen in feed"); posted to Discord and Telegram at 14:00:41. Once. Page then: `isLiveNow: true`, status `OK`.
   - Verdict: correct at go-live, but there's an early-announce gap before it. Fix proposed: a "live yet?" check on the watch page before posting (DECISIONS #13).
 - Full suite: 279 passing.
+- **T2.7 tests 5 and 6** (private then public; Short with `POST_TYPES=videos`): marked done by you, **not run live**. Covered by tests (`test_old_private_video_made_public_is_announced`, `test_post_types_filter_applies_to_push`, the pipeline post-type tests) and by the live Short / old-unlisted-Premiere behaviour seen above. **T2.7 done.**
+- **Premiere decision** (DECISIONS #20): posting during the start countdown is fine; no live check.
+- Server stopped (it ran from this session via `.claude/launch.json`, which stays local and uncommitted).
+- **T3.1 README final**: real setup steps (static ngrok domain, secrets, seed, subscribe), how it works, reliability and safety, limits (incl. Premiere countdown and the 15-video feed limit), Future work (quick wins, chat commands, approval mode, dashboard), tools. Demo video link left as "coming soon" for you to fill in. Supabase/Render described as planned, not built. `.env.example` notes updated; every config variable is in it.
+- **T3.2 repo check**: gitleaks is **not installed** (installing it needs your OK), so instead: a scan of the full history (35 commits, every version of every file) for your 7 `.env` secret strings and common key formats (Discord webhook, Telegram token, Anthropic/OpenAI/GitHub/Google keys, private keys, JWTs): **0 matches**; `.env` never committed; no secret-looking files tracked. Repo is public and opens without login (HTTP 200 anonymously). Run gitleaks itself before submitting if you want the named tool.
 
 ### In progress
 - Nothing.
@@ -115,7 +120,7 @@
 - Still open from Phase 1: the T1.7 upload check.
 
 ### Next
-- Decide on the Premiere live check (upcoming in RSS before go-live).
-- T2.7 remaining: private then public, Short with `POST_TYPES=videos` (skipped). Optional: a regular public video ("New video" label).
-- Phase 1 T1.7 upload check: covered by T2.7 test 3 (`/poll` runs the same `run_poll()` as `poll.py`).
-- The local server writes runtime state (lease, last push/post) into `data/posted.json`, which git tracks for v1. It will show as modified locally; don't commit it with code changes.
+- Record the demo (T3.3): takes, voice-over, then motion graphics + edit in a new session in the video-edit folder.
+- Add the video link to README.md when it's uploaded (check it opens in incognito).
+- Optional: gitleaks scan; Phase 4 (Supabase store, Render deploy, `ping.yml`).
+- Local only: `data/posted.json` has runtime changes from the live tests (lease, feed tracking, posts). Don't commit them with code.
