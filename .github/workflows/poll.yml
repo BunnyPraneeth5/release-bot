@@ -1,6 +1,8 @@
-# v1 baseline: poll the channel RSS feed every 30 min and post new videos.
-# Once v2 (push) is live, remove the `schedule` block so this only runs by hand
-# (DECISIONS #14), otherwise v1 and v2 would both post the same video.
+# v1 baseline: poll the channel RSS feed and post new videos.
+# Manual only ("Run workflow") since v2 (push) went live on 2026-12-03
+# (DECISIONS #14): v1 and v2 keep separate stores, so running both on a
+# schedule would post the same video twice. It used to run on
+# cron "7,37 * * * *" (every 30 min).
 #
 # Set these in the repo: Settings -> Secrets and variables -> Actions.
 #   Secrets:   YOUTUBE_CHANNEL_ID, DISCORD_WEBHOOK_URL, TELEGRAM_BOT_TOKEN,
@@ -10,8 +12,6 @@
 name: v1 poll
 
 on:
-  schedule:
-    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions:
