@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -19,6 +20,7 @@ import httpx  # noqa: E402
 
 from app.config import ConfigError, load_settings  # noqa: E402
 from app.store import JsonStore, Store, StoreError  # noqa: E402
+from app.pipeline import note_feed  # noqa: E402
 from app.youtube import FeedError, Video, fetch_feed  # noqa: E402
 
 
@@ -54,7 +56,10 @@ def main() -> int:
             return 1
         with httpx.Client() as http:
             videos = fetch_feed(settings.youtube_channel_id or "", http)
-        added = seed(JsonStore(), videos)
+        store = JsonStore()
+        added = seed(store, videos)
+        # Start feed tracking too, so these count as "already public" (DECISIONS #19).
+        note_feed(store, videos, datetime.now(UTC))
     except (ConfigError, FeedError, StoreError) as exc:
         log.error("%s", exc)
         return 1

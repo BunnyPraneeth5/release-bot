@@ -101,6 +101,14 @@ Trade-offs:
 - After the credits expire, whoever runs the bot needs their own Anthropic key. The model name is in `CAPTION_MODEL`, so it can change without code edits.
 - Haiku has no automatic fallback model on refusal; our fallback (post without caption) covers it.
 
+## 19. "New" also means "first seen in the public feed" (extends #6)
+- Seen live on 2026-12-03: a video uploaded unlisted in July and set as a Premiere arrived in the push with `published: 2026-07-18`. YouTube keeps the original upload date, so the 24h age filter called it too old.
+- Studios often upload days ahead as private and publish on release day. The old rule would miss exactly those releases.
+- Rule now: a video is new enough if `published` is within `MAX_VIDEO_AGE_HOURS`, **or** it first appeared in the public RSS feed within that window. Every feed read (push lookup or poll) records first sightings in `meta.feed_first_seen`.
+- The first read ever (or `seed.py`) marks everything already in the feed as "was public before we started", so starting or restarting never announces old videos. Sightings are never pruned, so a video that drops out of the feed and comes back doesn't look new.
+- A push with an old upload date now gets one RSS lookup (no retries) instead of being skipped outright: edits of old videos stay cheap, and if RSS lags for a newly public one, the backup poll catches it.
+- Known gaps: (1) the feed only lists the 15 newest videos (assumed to be by upload date), so an old video made public may never appear in it if 15 newer ones exist; still to see live. (2) If a newer video is deleted, a video that was never in the feed while the bot ran could slide into the 15 and be announced. Rare; accepted.
+
 ## Future work
 - Drive to YouTube upload flow (needs OAuth, verified app, upload quota).
 - Multiple channels from one server.

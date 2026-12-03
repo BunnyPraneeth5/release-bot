@@ -299,3 +299,27 @@ def test_is_recent():
     v = make_video(published=NOW - timedelta(hours=5))
     assert is_recent(v, 24, now=NOW)
     assert not is_recent(make_video(published=NOW - timedelta(hours=25)), 24, now=NOW)
+
+
+def test_is_recent_counts_first_seen_in_feed():
+    old = make_video(published=NOW - timedelta(days=100))
+    recent_sighting = (NOW - timedelta(hours=2)).isoformat()
+    stale_sighting = (NOW - timedelta(hours=30)).isoformat()
+    assert is_recent(old, 24, now=NOW, first_seen_in_feed=recent_sighting)
+    assert not is_recent(old, 24, now=NOW, first_seen_in_feed=stale_sighting)
+    assert not is_recent(old, 24, now=NOW, first_seen_in_feed=None)
+    assert not is_recent(old, 24, now=NOW, first_seen_in_feed="garbage")
+    # a recent upload is recent no matter what the sighting says
+    assert is_recent(make_video(published=NOW - timedelta(hours=1)), 24, now=NOW, first_seen_in_feed=stale_sighting)
+
+
+def test_note_feed_bootstrap_then_stamps_new_ids(store):
+    from app.pipeline import note_feed
+
+    a, b = make_video(id="aaa"), make_video(id="bbb")
+    assert note_feed(store, [a], NOW) == {"aaa": None}
+    seen = note_feed(store, [a, b], NOW + timedelta(minutes=5))
+    assert seen == {"aaa": None, "bbb": (NOW + timedelta(minutes=5)).isoformat(timespec="seconds")}
+    # a video that drops out of the feed is remembered (never looks new again)
+    assert note_feed(store, [b], NOW + timedelta(hours=1)) == seen
+    assert store.get_meta("feed_first_seen") == seen

@@ -66,7 +66,7 @@ Store interface:
 - `get(video_id) -> record | None`
 - `upsert(video_id, fields)`
 - `all_ids() -> set[str]`
-- `get_meta(key)` / `set_meta(key, value)` for lease expiry, last push time, last post time.
+- `get_meta(key)` / `set_meta(key, value)` for lease expiry, last push / poll / post time, and `feed_first_seen` (`{video_id: first time seen in the RSS feed, or null if it was already there when tracking started}`, DECISIONS #19).
 
 JsonStore file layout: `{"videos": {VIDEO_ID: record}, "meta": {key: value}}`. A corrupt or unreadable file raises an error instead of being reset (a reset would repost everything). JsonStore writes to `data/posted.json` under a `threading.Lock`, writing a temp file and swapping it in with `os.replace` (atomic, no extra dependency). Safe for one process only. SupabaseStore uses a `posted_videos` table plus a `meta` table.
 
@@ -82,7 +82,7 @@ JsonStore file layout: `{"videos": {VIDEO_ID: record}, "meta": {key: value}}`. A
 3. Server checks the signature (required), returns 204 fast, and runs the rest as a background task.
 4. Parse `yt:videoId`, `yt:channelId`, published, updated. Skip if wrong channel or deleted entry.
 5. Look the video up in the RSS feed and use the feed's data (title, description, link, published). The push itself is only a signal. If it's not in the feed yet, retry a few times over ~2 min, then leave it for the poll.
-6. Skip if: already done, or published older than `MAX_VIDEO_AGE_HOURS`.
+6. Skip if already done, or too old: `published` is older than `MAX_VIDEO_AGE_HOURS` **and** the video wasn't first seen in the feed within that window (an old private/unlisted upload made public now still counts as new, DECISIONS #19). A push with an old upload date gets one RSS lookup, no retries.
 7. `process_video()` (runs under a per-video-ID lock, shared by push and poll):
    - If `POST_TYPES` isn't `both`, check the type (see Post types). Not wanted: save `skipped`. Unknown: do nothing, the poll retries.
    - Build thumbnail URL.
@@ -104,7 +104,8 @@ The lock is in memory, so the server must run as one process (uvicorn default, n
 - Posts are labelled "New video" or "New Short" when the type is known, "New upload" otherwise.
 
 ## Premieres and scheduled uploads (to verify)
-- A scheduled Premiere may appear in the feed and trigger a push before it's live. A video made public days after upload may fail the age filter.
+- A scheduled Premiere may appear in the feed and trigger a push before it's live. Seen 2026-12-03: scheduling a Premiere sends a push, but the video is not in RSS until it's public, so nothing posts early.
+- A video made public days after upload keeps its old `published` date (seen live). Handled by the first-seen-in-feed rule (DECISIONS #19).
 - Test both in Phase 2 (T2.7). If either happens, add a "is it live yet" check before posting and let the poll retry.
 
 ## Routes
@@ -200,7 +201,8 @@ Render (optional, after the video):
 |---|---|
 | Push missed (server down, ngrok off, hub drop) | Backup poll picks it up |
 | Duplicate push / title edit | Store check skips it |
-| Old video edited | Age filter skips it |
+| Old video edited | Age filter skips it (it was already in the feed, or isn't in it at all) |
+| Old private/unlisted video made public | First seen in the feed now, so it's announced (DECISIONS #19) |
 | Caption error, timeout or refusal | Post without caption |
 | Discord or Telegram fails | Flag stays false, retried on next poll |
 | Lease expired | `/poll` renews it; status page shows expiry |

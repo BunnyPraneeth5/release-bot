@@ -211,3 +211,56 @@ def test_poll_main_returns_0_when_a_platform_fails(monkeypatch, tmp_path):
 
 def test_timedelta_sanity():
     assert NOW - timedelta(hours=48) < datetime(2026, 12, 2, 10, 30, tzinfo=UTC)
+
+
+# -- old upload made public now (DECISIONS #19) -------------------------------
+
+
+def _drop_entry(feed: bytes, video_id: str) -> bytes:
+    marker = f"<yt:videoId>{video_id}</yt:videoId>".encode()
+    at = feed.index(marker)
+    start = feed.rindex(b"<entry>", 0, at)
+    end = feed.index(b"</entry>", at) + len(b"</entry>")
+    return feed[:start] + feed[end:]
+
+
+def test_first_poll_starts_tracking_and_posts_nothing_old(store, rec):
+    poll_once(store, rec)
+    seen = store.get_meta("feed_first_seen")
+    assert seen == {"vidAAAAAAAA": None, "shrtBBBBBBB": None, "songCCCCCCC": None}
+    assert ("discord", "songCCCCCCC") not in rec.posted  # Nov 20: old
+
+
+def test_old_upload_made_public_is_posted_by_poll(store, rec):
+    # Poll 1: songCCCCCCC (uploaded Nov 20) is still private, not in the feed.
+    poll_once(store, rec, http=http_for(_drop_entry(FEED, "songCCCCCCC")))
+    assert ("discord", "songCCCCCCC") not in rec.posted
+    # Poll 2, an hour later: it's public now.
+    later = NOW + timedelta(hours=1)
+    outcomes = poll_once(store, rec, now=later)
+    assert [o.video_id for o in outcomes if o.status == "posted"] == ["songCCCCCCC"]
+    assert store.get_meta("feed_first_seen")["songCCCCCCC"] == later.isoformat(timespec="seconds")
+    # Poll 3: already done, nothing more.
+    rec.posted.clear()
+    assert poll_once(store, rec, now=later + timedelta(minutes=30)) == []
+    assert rec.posted == []
+
+
+def test_newly_seen_video_expires_after_window(store, rec, monkeypatch):
+    # Seen first at NOW but every post fails; 49h later it's too old to retry.
+    poll_once(store, rec, http=http_for(_drop_entry(FEED, "songCCCCCCC")))
+    monkeypatch.setattr(rec, "telegram", lambda *a: PostResult(ok=False, error="down"))
+    monkeypatch.setattr(rec, "discord", lambda *a: PostResult(ok=False, error="down"))
+    poll_once(store, rec, now=NOW)  # first seen now, posts fail
+    assert not store.is_done("songCCCCCCC")
+    assert poll_once(store, rec, now=NOW + timedelta(hours=49)) == []
+
+
+def test_seed_main_starts_feed_tracking(monkeypatch, tmp_path):
+    path = tmp_path / "posted.json"
+    monkeypatch.setattr(seed_script, "JsonStore", lambda: JsonStore(path))
+    monkeypatch.setattr(seed_script, "load_settings", lambda mode: make_settings())
+    monkeypatch.setattr(seed_script, "fetch_feed", lambda channel, http: parse_feed(FEED))
+    assert seed_script.main() == 0
+    seen = JsonStore(path).get_meta("feed_first_seen")
+    assert seen == {"vidAAAAAAAA": None, "shrtBBBBBBB": None, "songCCCCCCC": None}

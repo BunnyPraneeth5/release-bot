@@ -231,8 +231,75 @@ def test_signed_invalid_xml_ignored(env, client, caplog):
 def test_old_video_title_edit_skipped(env, client):
     post(client, PUSH_EDIT)
     assert env.discord.videos == []
-    assert env.feed_requests == 0  # push date already says it's old
+    # Old push date: one RSS lookup (it might be newly public), no retries.
+    assert env.feed_requests == 1
+    assert env.sleeps == []
     assert env.store.get("songCCCCCCC") is None
+    assert env.handle(PUSH_EDIT) == [("songCCCCCCC", "too_old")]
+
+
+# -- old upload made public now (DECISIONS #19) -------------------------------
+
+
+def drop_entry(feed: bytes, video_id: str) -> bytes:
+    """The feed without one video's <entry> (as if it wasn't public yet)."""
+    marker = f"<yt:videoId>{video_id}</yt:videoId>".encode()
+    at = feed.index(marker)
+    start = feed.rindex(b"<entry>", 0, at)
+    end = feed.index(b"</entry>", at) + len(b"</entry>")
+    return feed[:start] + feed[end:]
+
+
+def push_for_old(video_id: str, published: str) -> bytes:
+    return push_for(video_id).replace(
+        b"<published>2026-12-03T19:00:00+00:00</published>",
+        f"<published>{published}</published>".encode(),
+    )
+
+
+def test_old_private_video_made_public_is_announced(tmp_path):
+    # songCCCCCCC was uploaded 2026-11-20 but wasn't public: not in the feed
+    # when tracking started. Now it's public and in the feed.
+    env = Env(tmp_path, feeds=[FEED])
+    env.store.set_meta("feed_first_seen", {"vidAAAAAAAA": None, "shrtBBBBBBB": None})
+    body = push_for_old("songCCCCCCC", "2026-11-20T02:30:00+00:00")
+    assert env.handle(body) == [("songCCCCCCC", "posted")]
+    assert env.discord.videos[0].id == "songCCCCCCC"
+    assert env.store.get_meta("feed_first_seen")["songCCCCCCC"] == NOW.isoformat(
+        timespec="seconds"
+    )
+
+
+def test_old_video_not_public_yet_gets_one_lookup(tmp_path):
+    # Like the scheduled Premiere seen live: old upload date, not in the feed.
+    env = Env(tmp_path, feeds=[drop_entry(FEED, "songCCCCCCC")])
+    body = push_for_old("songCCCCCCC", "2026-11-20T02:30:00+00:00")
+    assert env.handle(body) == [("songCCCCCCC", "not_in_feed")]
+    assert env.feed_requests == 1 and env.sleeps == []
+    assert env.store.get("songCCCCCCC") is None
+    # ...and when it goes public later, it's announced.
+    env.feeds = [FEED]
+    assert env.handle(body) == [("songCCCCCCC", "posted")]
+
+
+def test_video_already_public_at_start_stays_old(tmp_path):
+    # First feed read ever: everything in it was public before we started.
+    env = Env(tmp_path, feeds=[FEED])
+    assert env.handle(PUSH_EDIT) == [("songCCCCCCC", "too_old")]
+    seen = env.store.get_meta("feed_first_seen")
+    assert seen == {"vidAAAAAAAA": None, "shrtBBBBBBB": None, "songCCCCCCC": None}
+
+
+def test_newly_public_but_already_seen_long_ago_is_old(tmp_path):
+    env = Env(tmp_path, feeds=[FEED])
+    env.store.set_meta(
+        "feed_first_seen",
+        {
+            "vidAAAAAAAA": None,
+            "shrtBBBBBBB": None,
+            "songCCCCCCC": "2026-12-01T10:00:00+00:00",
+        },
+    )
     assert env.handle(PUSH_EDIT) == [("songCCCCCCC", "too_old")]
 
 

@@ -12,7 +12,8 @@ and poll.py (T1.7) all call it, so the rules live in one spot:
    gets the same caption as the one that already posted.
 5. Post to each platform not yet true; save its flag right after it succeeds.
 
-The age filter is the caller's job (poll and push both apply ``is_recent``).
+The age filter is the caller's job (poll and push both apply ``is_recent``,
+which also counts a video first seen in the public feed recently: DECISIONS #19).
 ``run_poll`` (poll.py, POST /poll) and ``handle_push`` (POST /websub) are the
 two callers.
 """
@@ -64,9 +65,61 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def is_recent(video: Video, max_age_hours: int, now: datetime | None = None) -> bool:
+def is_recent(
+    video: Video,
+    max_age_hours: int,
+    now: datetime | None = None,
+    first_seen_in_feed: str | None = None,
+) -> bool:
+    """New enough to announce: published within the window, OR first seen in
+    the public feed within the window (DECISIONS #19). The second case covers
+    a video uploaded as private/unlisted long ago and made public now: YouTube
+    keeps the original upload date as ``published`` (seen live 2026-12-03)."""
     now = now or datetime.now(UTC)
-    return now - video.published <= timedelta(hours=max_age_hours)
+    window = timedelta(hours=max_age_hours)
+    if now - video.published <= window:
+        return True
+    if first_seen_in_feed:
+        try:
+            return now - datetime.fromisoformat(first_seen_in_feed) <= window
+        except ValueError:
+            return False
+    return False
+
+
+# -- when each video first showed up in the public feed (DECISIONS #19) ----------
+#
+# meta["feed_first_seen"] = {video_id: ISO time first seen in the feed, or None}
+# None means "already in the feed when we started watching": its age comes
+# from `published` only. Updated on every feed read (push lookups and polls).
+# Never pruned: a video that drops out of the feed and comes back (e.g. a newer
+# one was deleted) must not look new. One short entry per video ever seen.
+
+FEED_SEEN_KEY = "feed_first_seen"
+_feed_seen_guard = threading.Lock()
+
+
+def note_feed(
+    store: Store, videos: list[Video], now: datetime
+) -> dict[str, str | None]:
+    """Record first sightings for ``videos`` and return the whole map. The very
+    first call (no map yet) marks everything as already there, so starting or
+    restarting the bot never announces old videos."""
+    with _feed_seen_guard:  # push and poll threads can read the feed at once
+        seen: dict[str, str | None] | None = store.get_meta(FEED_SEEN_KEY)
+        if seen is None:
+            seen = {v.id: None for v in videos}
+            store.set_meta(FEED_SEEN_KEY, seen)
+            log.info("feed tracking started with %d videos already public", len(seen))
+            return seen
+        stamp = now.isoformat(timespec="seconds")
+        new = [v.id for v in videos if v.id not in seen]
+        if new:
+            for vid in new:
+                seen[vid] = stamp
+            store.set_meta(FEED_SEEN_KEY, seen)
+            log.info("first seen in feed: %s", ", ".join(new))
+        return seen
 
 
 @dataclass
@@ -193,11 +246,12 @@ def run_poll(
     can't be read (the caller decides how to report it)."""
     videos = fetch_feed(settings.youtube_channel_id or "", http)
     now = now or datetime.now(UTC)
+    seen = note_feed(store, videos, now)
     outcomes: list[Outcome] = []
     for video in sorted(videos, key=lambda v: v.published):
         if store.is_done(video.id):
             continue
-        if not is_recent(video, settings.max_video_age_hours, now):
+        if not is_recent(video, settings.max_video_age_hours, now, seen.get(video.id)):
             log.info("skipped video=%s reason=too_old", video.id)
             continue
         outcomes.append(process(video, settings, store, http))
@@ -216,10 +270,14 @@ RSS_RETRY_DELAYS: tuple[float, ...] = (15, 30, 45, 30)
 def _find_in_feed(
     video_id: str,
     settings: Settings,
+    store: Store,
     http: httpx.Client,
     sleep: Callable[[float], None],
+    clock: Callable[[], datetime],
     delays: tuple[float, ...],
-) -> Video | None:
+) -> tuple[Video | None, str | None]:
+    """Look the video up in RSS, retrying after each delay. Every successful
+    read also updates feed_first_seen. Returns (video, first_seen_in_feed)."""
     attempts = (0.0, *delays)
     for n, delay in enumerate(attempts, start=1):
         if delay:
@@ -235,11 +293,12 @@ def _find_in_feed(
                 exc,
             )
             continue
+        seen = note_feed(store, videos, clock())
         for v in videos:
             if v.id == video_id:
-                return v
+                return v, seen.get(video_id)
         log.info("video=%s not in feed yet (attempt %d/%d)", video_id, n, len(attempts))
-    return None
+    return None, None
 
 
 def handle_push(
@@ -284,20 +343,33 @@ def handle_push(
         if store.is_done(entry.video_id):  # duplicate push or title edit
             skip(entry.video_id, "already_done")
             continue
-        # Cheap early exit for edits of old videos; the RSS date decides below.
-        if entry.published is not None and now - entry.published > timedelta(
-            hours=settings.max_video_age_hours
-        ):
-            skip(entry.video_id, "too_old")
-            continue
+        # An old upload date can't decide on its own: it may be an old
+        # private/unlisted video made public now (DECISIONS #19). But edits
+        # of old videos are common, so those get one lookup, no retries;
+        # if RSS lags for a newly public one, the backup poll catches it.
+        old_by_push_date = (
+            entry.published is not None
+            and now - entry.published > timedelta(hours=settings.max_video_age_hours)
+        )
+        delays = () if old_by_push_date else retry_delays
 
-        video = _find_in_feed(entry.video_id, settings, http, sleep, retry_delays)
+        video, first_seen = _find_in_feed(
+            entry.video_id, settings, store, http, sleep, clock, delays
+        )
         if video is None:
             skip(entry.video_id, "not_in_feed")  # the backup poll will retry
             continue
-        if not is_recent(video, settings.max_video_age_hours, now):
+        if not is_recent(video, settings.max_video_age_hours, now, first_seen):
             skip(entry.video_id, "too_old")
             continue
+        if now - video.published > timedelta(hours=settings.max_video_age_hours):
+            log.info(
+                "video=%s has an old upload date (%s) but first appeared in the "
+                "feed at %s: newly public, announcing",
+                video.id,
+                video.published.isoformat(),
+                first_seen,
+            )
 
         outcome = process(video, settings, store, http)
         log.info(
