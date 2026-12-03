@@ -1,104 +1,154 @@
 # Release Bot
 
-Posts new YouTube uploads to Discord and Telegram automatically, with an AI-written caption.
+Posts new YouTube uploads to Discord and Telegram automatically, with a short AI-written caption.
 
 Built for The Moon Devs studio tool task (option 3).
 
-> Draft. Update after the build: add the demo video, screenshot and live URL, and remove anything that didn't ship.
+## Demo
+- Video: *coming soon*
 
 ## What it does
-- Watches a YouTube channel for new public uploads.
-- Gets notified by YouTube's push system (WebSub), usually within a few minutes of publishing.
-- Writes a short hook line and hashtags with Claude (Haiku 5.5).
-- Posts to Discord (rich embed) and Telegram (photo + caption).
-- Never posts the same video twice, even when the title or description gets edited.
-- An hourly backup check catches anything the push missed.
-
-## Demo
-- Video: `LINK`
-- Live status (optional): `LINK`
+- Watches one YouTube channel for videos that go public.
+- Gets a push from YouTube (WebSub) the moment that happens. In testing: **about 8 seconds from publish to post**.
+- Writes a hook line and hashtags with Claude (Haiku 5.5). If that fails, the post goes out without a caption.
+- Posts to Discord (rich embed) and Telegram (photo + caption), labelled "New video" or "New Short".
+- Never posts the same video twice: title/description edits and repeated pushes are ignored.
+- Announces Premieres when they go live, and old private/unlisted uploads when they're made public.
+- A backup check (`POST /poll`) catches anything a push missed and retries a platform that failed.
 
 ## How it works
 ```
-Upload -> YouTube hub -> POST /websub -> already posted? -> Claude caption -> Discord + Telegram -> save ID
-                         POST /poll (hourly backup) --^
+Video goes public
+  -> YouTube's hub pushes a signed notice to POST /websub   (server answers 204 right away)
+  -> background: check signature, channel, "already posted?"
+  -> look the video up in the channel's RSS feed            (the push is only a signal)
+  -> new enough? (published, or first seen in the feed, within 24h)
+  -> Claude caption -> Discord + Telegram -> save a flag per platform
+
+POST /poll (backup) -> read the RSS feed -> same checks and posting -> renew the push subscription
 ```
 
-v1 polled the RSS feed every 30 min on GitHub Actions. That meant posts could be 30 to 60+ min late and most runs did nothing, so v2 switched to push. v1 is still in `poll.py`.
+The push itself has no description and could be faked, so the bot only treats it as a signal: every post uses the data from YouTube's own RSS feed, and unsigned pushes are ignored.
 
-More detail: [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md).
+**v1 -> v2.** v1 (`poll.py` on GitHub Actions) checked the RSS feed every 30 minutes. Posts could be 30-60+ minutes late and most runs found nothing, so v2 switched to push. v1 is still in the repo as the baseline; its workflow now only runs when started by hand.
+
+More detail: [ARCHITECTURE.md](ARCHITECTURE.md) (design), [DECISIONS.md](DECISIONS.md) (why), [PROGRESS.md](PROGRESS.md) (build log and live test results).
 
 ## Setup
 
-### 1. Requirements
+### 1. You need
 - Python 3.11+
-- ngrok (for local runs)
-- A Discord webhook, a Telegram bot (admin in your channel), an Anthropic API key
+- ngrok (free account, with its free static domain)
+- A Discord webhook URL
+- A Telegram bot from @BotFather, added as **admin** to your channel
+- An Anthropic API key (optional: without it, posts have no caption)
 
 ### 2. Install
 ```bash
-git clone https://github.com/BunnyPraneeth5/REPO_NAME.git
-cd REPO_NAME
+git clone https://github.com/BunnyPraneeth5/release-bot.git
+cd release-bot
 python -m venv .venv
 .venv\Scripts\activate        # Windows
 # source .venv/bin/activate   # macOS/Linux
 pip install -r requirements.txt
-cp .env.example .env          # then fill it in
+cp .env.example .env          # then fill it in (see below)
+```
+
+Make the two random secrets (run twice, use a different value each time):
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
 ### 3. Environment variables
 | Name | What |
 |---|---|
-| `YOUTUBE_CHANNEL_ID` | Channel to watch (starts with `UC`) |
+| `YOUTUBE_CHANNEL_ID` | Channel to watch (starts with `UC`, 24 characters, not the @handle) |
 | `DISCORD_WEBHOOK_URL` | Discord channel webhook |
 | `TELEGRAM_BOT_TOKEN` | From @BotFather |
-| `TELEGRAM_CHAT_ID` | Channel ID or `@channelname` |
-| `ANTHROPIC_API_KEY` | Anthropic API key (optional: without it, posts go out with no caption) |
+| `TELEGRAM_CHAT_ID` | Channel ID (`-100...`) or `@channelname` |
+| `ANTHROPIC_API_KEY` | Optional. Without it, posts go out with no caption |
 | `CAPTION_MODEL` | Default `claude-haiku-5-5` |
-| `PUBLIC_BASE_URL` | Your ngrok or deployed URL |
-| `WEBSUB_SECRET` | Random string, used to verify pushes |
-| `POLL_TOKEN` | Random string, protects `/poll` |
-| `STORE_BACKEND` | `json` (local) or `supabase` |
-| `MAX_VIDEO_AGE_HOURS` | Ignore videos older than this (default 24) |
+| `PUBLIC_BASE_URL` | Your public URL, full `https://...`, no trailing slash (e.g. your ngrok static domain) |
+| `WEBSUB_SECRET` | Random string; YouTube's hub signs every push with it |
+| `POLL_TOKEN` | Random string; protects `POST /poll` |
+| `MAX_VIDEO_AGE_HOURS` | Don't announce videos older than this (default 24) |
+| `POST_TYPES` | `videos`, `shorts` or `both` (default) |
+| `STORE_BACKEND` | `json` (only option for now; data goes in `data/posted.json`) |
 
-### 4. Run locally
+The server checks these at startup and names anything missing or invalid (never the values).
+
+### 4. Run
+In three terminals:
 ```bash
+# 1. the server (one process: no --workers)
 uvicorn app.main:app --port 8000
-ngrok http 8000                 # copy the https URL into PUBLIC_BASE_URL
-python scripts/seed.py          # first time only: marks existing videos as posted
-python scripts/subscribe.py     # rerun whenever the ngrok URL changes
-```
-Upload a public video to the channel. It should show up in Discord and Telegram within a few minutes.
 
-### 5. Backup poll (manual)
+# 2. the public tunnel
+ngrok http 8000 --url=https://YOUR-STATIC-DOMAIN.ngrok-free.app
+
+# 3. first time only: mark the channel's current videos as already posted
+python scripts/seed.py
+#    then subscribe to YouTube's push notifications
+python scripts/subscribe.py
+```
+`subscribe.py` checks the server is reachable, asks the hub, and waits until the hub confirms (it prints when the subscription expires, usually 5 days). Rerun it if your URL changes. `POST /poll` renews it automatically when it's within 48 hours of expiring.
+
+Then publish a video on the channel: it shows up in Discord and Telegram within seconds.
+
+### 5. Backup check (by hand)
 ```bash
 curl -X POST http://localhost:8000/poll -H "Authorization: Bearer YOUR_POLL_TOKEN"
 ```
+Returns what it posted (if anything) and whether it renewed the subscription.
+
+### 6. v1, without a server
+`python poll.py` checks the feed once and posts anything new. On GitHub: add the secrets under Settings -> Secrets and variables -> Actions, then Actions -> "v1 poll" -> Run workflow.
 
 ## Endpoints
 | Route | Purpose |
 |---|---|
-| `GET /websub` | Hub verification |
-| `POST /websub` | Push notifications |
-| `POST /poll` | Backup check (token required) |
+| `GET /websub` | Hub verification (echoes the challenge only for this channel's topic) |
+| `POST /websub` | Push notifications (signature required; always answers 204) |
+| `POST /poll` | Backup check + subscription renewal (Bearer token) |
 | `GET /health` | Health check |
-| `GET /` | Status: last push, last post, lease expiry |
+| `GET /` | Status: channel, subscription expiry, last push / poll / post, last 5 posts |
+
+## Reliability and safety
+- **Signed pushes only**: every push is checked against `WEBSUB_SECRET`. Anything unsigned or wrongly signed is ignored.
+- **No duplicates**: one record per video with a flag per platform. Title edits, repeated pushes and the backup check never repost.
+- **Partial failures**: if Telegram fails but Discord worked, only Telegram is retried later, with the same caption.
+- **Caption never blocks a post**: timeout, error or refusal means the post goes out without one. The video title is treated as untrusted text in the prompt.
+- **No secrets in logs**: tokens and webhook URLs are redacted, and HTTP request logging is turned down.
+- **Old videos stay quiet**: edits of old videos aren't announced. A video counts as new if it was published, or first appeared in the public feed, within 24 hours.
 
 ## Tests
 ```bash
 pytest
 ```
+279 tests, no network needed (YouTube, the hub, Claude, Discord and Telegram are all faked). The live behaviour was tested end to end on a real channel; results are in [PROGRESS.md](PROGRESS.md).
 
 ## Limits
-- Public videos only (unlisted/private don't trigger RSS or push).
-- One channel per server.
-- Free ngrok URLs change on restart, so you resubscribe.
+- One channel per server, and the server must run as a single process.
+- The hub's push timing is up to Google. Usually seconds, not guaranteed. The backup check covers misses, but locally nothing runs it on a schedule.
+- A Premiere can be posted up to about a minute before it starts (during YouTube's countdown). That's accepted.
+- YouTube's feed only lists the 15 newest videos, so an old video made public may not appear in it if 15 newer ones exist.
+- Hosting (Render) and a database store (Supabase) are planned but not built: the store is a local JSON file.
 
-## What I'd add next
-- Drive to YouTube upload flow.
-- Multiple channels.
-- `/latest` and `/post` commands in Discord/Telegram.
-- Small dashboard with post history.
+## Future work
+**Quick wins**
+- A protected "Check now" button on the status page, so nobody needs a terminal.
+- Post any video by link: paste a YouTube URL and the bot announces it.
+- One-click deploy (Render) with a database store, plus the hourly backup check on a schedule.
+
+**Control from chat**
+- Discord/Telegram commands: `/latest`, `/post <link>`, `/status`, `/retry`.
+
+**Approval mode**
+- The bot sends its draft (title, AI caption, thumbnail) to a private team channel first. Someone taps Approve, Edit caption or Skip, and only then does it post publicly.
+
+**Dashboard**
+- Post history, failed posts with a Retry button, settings without editing files (post types, platforms, caption style).
+- Several YouTube channels and several Discord/Telegram destinations from one bot.
 
 ## Built with
-Python, FastAPI, Claude (Haiku 5.5), Discord webhooks, Telegram Bot API, YouTube WebSub, GitHub Actions, ngrok. Built with AI coding tools: `TOOLS`.
+Python, FastAPI, httpx, feedparser, defusedxml, Claude (Haiku 5.5), Discord webhooks, Telegram Bot API, YouTube WebSub, GitHub Actions, ngrok. Built with AI coding tools: Claude Code.
