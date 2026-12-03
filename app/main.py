@@ -1,7 +1,7 @@
 """FastAPI app and routes.
 
-Done: GET /websub (T2.2), POST /websub (T2.3).
-Not implemented yet: POST /poll (T2.5), GET /health and GET / (T2.6).
+Done: GET /websub (T2.2), POST /websub (T2.3), POST /poll (T2.5).
+Not implemented yet: GET /health and GET / (T2.6).
 
 Run as ONE process (``uvicorn app.main:app``, no ``--workers``): the per-video
 lock in pipeline.py lives in memory.
@@ -13,6 +13,7 @@ fast with a clear ConfigError if anything is missing.
 
 from __future__ import annotations
 
+import hmac
 import logging
 import time
 from collections.abc import Callable
@@ -21,13 +22,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI, Query, Request, Response
-from fastapi.responses import PlainTextResponse
+from fastapi import BackgroundTasks, FastAPI, Header, Query, Request, Response
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from app.config import Settings, load_settings
-from app.pipeline import Outcome, handle_push, process_video
+from app.pipeline import Outcome, handle_push, process_video, run_poll
 from app.store import JsonStore, Store
-from app.websub import topic_url, verify_signature
+from app.websub import needs_renewal, subscribe, topic_url, verify_signature
+from app.youtube import FeedError
 
 log = logging.getLogger("app.main")
 
@@ -176,6 +178,76 @@ def create_app(
             clock=c.clock,
         )
         return Response(status_code=204)
+
+    # -- POST /poll: backup poll + lease renewal (T2.5) -------------------------
+
+    @app.post("/poll")
+    def poll(
+        request: Request, authorization: str | None = Header(None)
+    ) -> JSONResponse:
+        """Sync on purpose: FastAPI runs it in a worker thread, and the
+        pipeline is blocking code. The caller (ping.yml / curl) waits for it."""
+        c = ctx(request)
+        expected = (
+            c.settings.poll_token.get_secret_value() if c.settings.poll_token else ""
+        )
+        scheme, _, token = (authorization or "").partition(" ")
+        if not (
+            expected
+            and scheme.lower() == "bearer"
+            and hmac.compare_digest(token.strip().encode(), expected.encode())
+        ):
+            log.warning(
+                "poll rejected: %s token", "bad" if authorization else "missing"
+            )
+            return JSONResponse(
+                {"ok": False, "error": "unauthorized"},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        now = c.clock()
+        error: str | None = None
+        outcomes: list[Outcome] = []
+        try:
+            outcomes = run_poll(c.settings, c.store, c.http, now=now, process=c.process)
+        except FeedError as exc:
+            error = str(exc)
+            log.error("poll failed: %s", exc)
+
+        # Renew even when the feed failed: the two don't depend on each other.
+        lease_expires_at = c.store.get_meta("lease_expires_at")
+        renewal: dict[str, object] | None = None
+        if needs_renewal(lease_expires_at, now):
+            result = subscribe(c.settings, c.http)
+            renewal = {"ok": result.ok, "detail": result.detail}
+            log.log(
+                logging.INFO if result.ok else logging.WARNING,
+                "lease renewal requested (expires=%s): %s",
+                lease_expires_at,
+                result.detail,
+            )
+
+        if not outcomes and error is None:
+            log.info("poll: nothing new")
+        return JSONResponse(
+            {
+                "ok": error is None,
+                "error": error,
+                "processed": [
+                    {
+                        "video_id": o.video_id,
+                        "status": o.status,
+                        "posted": o.posted,
+                        "failed": sorted(o.failed),  # platform names only
+                    }
+                    for o in outcomes
+                ],
+                "lease_expires_at": lease_expires_at,
+                "lease_renewal": renewal,
+            },
+            status_code=200 if error is None else 502,
+        )
 
     return app
 
