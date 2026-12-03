@@ -87,6 +87,23 @@ def test_server_mode_loads_and_strips_trailing_slash(env):
     assert s.public_base_url == "https://example.ngrok-free.app"
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "example.ngrok-free.app",
+        "http://example.ngrok-free.app",
+        "https://",
+        "ftp://x.example",
+    ],
+)
+def test_public_base_url_must_be_full_https_url(env, url):
+    env({**SERVER_VARS, "PUBLIC_BASE_URL": url})
+    with pytest.raises(ConfigError) as exc:
+        load_settings("server", env_file=None)
+    msg = str(exc.value)
+    assert "PUBLIC_BASE_URL" in msg and "https://" in msg
+
+
 def test_poller_mode_does_not_need_server_vars(env):
     env(POLLER_VARS)
     load_settings("poller", env_file=None)  # no error

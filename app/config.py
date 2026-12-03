@@ -76,7 +76,15 @@ class Settings(BaseSettings):
     @field_validator("public_base_url")
     @classmethod
     def _strip_trailing_slash(cls, v: str | None) -> str | None:
-        return v.strip().rstrip("/") if v else v
+        if not v:
+            return v
+        v = v.strip().rstrip("/")
+        # The hub needs a full URL, and WebSub only sends hub.secret to https.
+        if not v.startswith("https://") or len(v) <= len("https://"):
+            raise ValueError(
+                "must be a full https:// URL (e.g. https://name.ngrok-free.app)"
+            )
+        return v
 
     @field_validator("post_types", "store_backend", mode="before")
     @classmethod
