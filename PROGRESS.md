@@ -143,3 +143,21 @@
 - Finish and upload the demo video, then add its link to README.md (check it opens in incognito).
 - Optional: gitleaks scan; Phase 4 (Supabase store, Render deploy, `ping.yml`).
 - Local only: `data/posted.json` runtime changes stay uncommitted.
+
+## Session 5 (2026-12-05)
+
+### Done
+- **T3.3 demo**: edited video uploaded: https://youtu.be/zKV_VcFQIVQ. Public (YouTube oEmbed answers without login). Link added to README.md.
+- **Phase 5**: form submitted by you (repo link, video link, 3-5 lines, tools).
+- Drafted a v3 plan (website, many creators/channels, teams); under review, not started.
+
+### In progress
+- Reviewing the v3 plan.
+
+### Blockers / notes
+- None.
+
+### Next
+- Settle v3 decisions (scope of the first version, stack, hosting, channel ownership check, branch vs new repo) before any code.
+- Optional: Phase 4 (Supabase store, Render deploy, `ping.yml`), which v3 builds on.
+- Local only: `data/posted.json` runtime changes stay uncommitted.

@@ -5,7 +5,7 @@ Posts new YouTube uploads to Discord and Telegram automatically, with a short AI
 Built for The Moon Devs studio tool task (option 3).
 
 ## Demo
-- Video: *coming soon*
+- Video: https://youtu.be/zKV_VcFQIVQ
 
 ## What it does
 - Watches one YouTube channel for videos that go public.
